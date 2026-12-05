@@ -7,6 +7,7 @@ import RecuperarPasswordModal from './components/RecuperarPasswordModal.vue'
 import PasantePanel from './components/PasantePanel.vue'
 import authService from './services/authService'
 import inactivityService from './services/inactivityService'
+import { resolverEstadoRuta } from './utils/routing'
 
 const vistaActual = ref('landing')
 const tabLandingActual = ref('inicio')
@@ -16,61 +17,16 @@ const mostrarRecuperar = ref(false)
 const origenRegistro = ref('landing') // 'landing' | 'login'
 
 const sincronizarRuta = () => {
-  const path = window.location.pathname.toLowerCase()
-
-  // Si existe token y sesión activa, redirigir directamente al panel si se ingresa a /login o a la Landing
-  if (authService.isAuthenticated() && (path === '/login' || path === '/registro' || path === '/' || path === '')) {
-    vistaActual.value = 'panel'
-    mostrarLogin.value = false
-    mostrarRegistro.value = false
-    mostrarRecuperar.value = false
-    if (window.location.pathname !== '/pasante') {
-      window.history.replaceState({ vista: 'panel' }, '', '/pasante')
-    }
-    return
+  const estado = resolverEstadoRuta(window.location.pathname, authService.isAuthenticated())
+  vistaActual.value = estado.vistaActual
+  mostrarLogin.value = estado.mostrarLogin
+  mostrarRegistro.value = estado.mostrarRegistro
+  mostrarRecuperar.value = estado.mostrarRecuperar
+  if (estado.tabLandingActual) {
+    tabLandingActual.value = estado.tabLandingActual
   }
-
-  // Rutas del panel de usuario (pasante / estudiante / supervisor / vicedecano)
-  if (
-    path.includes('/pasante') || 
-    path.includes('/estudiante') || 
-    path.includes('/supervisor') || 
-    path.includes('/vicedecano') || 
-    path.includes('/panel-pasante') ||
-    path.includes('/dashboard')
-  ) {
-    vistaActual.value = 'panel'
-    mostrarLogin.value = false
-    mostrarRegistro.value = false
-    mostrarRecuperar.value = false
-    return
-  }
-
-  // Rutas de la Landing Page y Modales
-  vistaActual.value = 'landing'
-
-  if (path === '/login') {
-    mostrarLogin.value = true
-    mostrarRegistro.value = false
-    mostrarRecuperar.value = false
-  } else if (path === '/registro') {
-    mostrarRegistro.value = true
-    mostrarLogin.value = false
-    mostrarRecuperar.value = false
-  } else if (path === '/recuperar' || path === '/recuperar-password' || path === '/olvide-contrasena') {
-    mostrarRecuperar.value = true
-    mostrarLogin.value = false
-    mostrarRegistro.value = false
-  } else {
-    mostrarLogin.value = false
-    mostrarRegistro.value = false
-    mostrarRecuperar.value = false
-
-    if (path.includes('/empresas')) tabLandingActual.value = 'empresas'
-    else if (path.includes('/areas')) tabLandingActual.value = 'areas'
-    else if (path.includes('/requisitos')) tabLandingActual.value = 'requisitos'
-    else if (path.includes('/alcance')) tabLandingActual.value = 'alcance'
-    else tabLandingActual.value = 'inicio'
+  if (estado.replacePath) {
+    window.history.replaceState({ vista: 'panel' }, '', estado.replacePath)
   }
 }
 

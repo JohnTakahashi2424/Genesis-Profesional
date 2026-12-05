@@ -1,6 +1,7 @@
 <script setup>
 import { authStorage } from '../utils/storage'
 import { logger } from '../utils/logger'
+import { normalizarUrlFoto } from '../utils/url'
 
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import axios from 'axios'
@@ -256,7 +257,6 @@ const cargarReportes = async () => {
     const token = authStorage.getToken()
     const headers = {}
     if (token) headers['Authorization'] = `Bearer ${token}`
-    if (userId) headers['X-User-Id'] = userId
 
     const res = await axios.get('/api/reportes', {
       headers,
@@ -381,7 +381,6 @@ const inicializarDatosFormulario = async () => {
     const token = authStorage.getToken()
     const headers = {}
     if (token) headers['Authorization'] = `Bearer ${token}`
-    if (userId) headers['X-User-Id'] = userId
 
     const res = await axios.get('/api/reportes/formulario-inicial', { headers })
     if (res.data && res.data.data) {
@@ -783,7 +782,6 @@ const enviarReporte = async () => {
     const token = authStorage.getToken()
     const headers = { 'Content-Type': 'application/json' }
     if (token) headers['Authorization'] = `Bearer ${token}`
-    if (userId) headers['X-User-Id'] = userId
 
     // Opción 1: Persistencia directa en Base de Datos PostgreSQL (Base64)
     const evidenciasCloud = Array.isArray(reporteForm.value.evidencias) ? [...reporteForm.value.evidencias] : []
@@ -1615,7 +1613,7 @@ onUnmounted(() => {
                 :key="fIdx"
                 class="w-32 h-32 rounded-xl overflow-hidden border border-slate-200 relative group shadow-xs bg-slate-50"
               >
-                <img :src="foto" alt="Evidencia" class="w-full h-full object-cover" />
+                <img :src="normalizarUrlFoto(foto)" alt="Evidencia" class="w-full h-full object-cover" />
                 <button 
                   type="button"
                   @click.stop="eliminarEvidencia(fIdx)"
@@ -1850,10 +1848,10 @@ onUnmounted(() => {
           <div 
             v-for="(foto, pIdx) in reporteDetalle.evidencias" 
             :key="pIdx"
-            @click="imagenLightbox = foto"
+            @click="imagenLightbox = normalizarUrlFoto(foto)"
             class="w-36 h-36 rounded-[8px] overflow-hidden border border-slate-200 cursor-pointer hover:shadow-md transition-all shrink-0"
           >
-            <img :src="foto" alt="Evidencia" class="w-full h-full object-cover hover:scale-105 transition-transform duration-300" />
+            <img :src="normalizarUrlFoto(foto)" alt="Evidencia" class="w-full h-full object-cover hover:scale-105 transition-transform duration-300" />
           </div>
         </div>
 
@@ -1900,7 +1898,7 @@ onUnmounted(() => {
       class="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4 backdrop-blur-xs cursor-pointer"
     >
       <div class="relative max-w-3xl max-h-[90vh]">
-        <img :src="imagenLightbox" alt="Evidencia Ampliada" class="max-w-full max-h-[85vh] rounded-xl shadow-2xl object-contain" />
+        <img :src="normalizarUrlFoto(imagenLightbox)" alt="Evidencia Ampliada" class="max-w-full max-h-[85vh] rounded-xl shadow-2xl object-contain" />
         <button 
           @click="imagenLightbox = null"
           class="absolute -top-10 right-0 text-white font-bold text-lg bg-black/40 rounded-full w-8 h-8 flex items-center justify-center hover:bg-black/80 transition-colors"
