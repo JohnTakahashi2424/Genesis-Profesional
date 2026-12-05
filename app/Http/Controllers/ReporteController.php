@@ -19,11 +19,13 @@ class ReporteController extends Controller
      */
     public function formularioInicial(Request $request)
     {
-        $jwtUser = $request->attributes->get('jwt_user');
-        $userId = $jwtUser->id ?? $request->header('X-User-Id') ?? $request->query('user_id');
+        $userId = $this->obtenerUsuarioIdJwt($request);
+        if ($userId === null) {
+            return $this->respuestaNoAutenticado('Usuario no autenticado.');
+        }
 
-        $user = $userId ? User::with('estudiante')->find($userId) : null;
-        $pasante = $userId ? Pasante::where('user_id', $userId)->first() : null;
+        $user = User::with('estudiante')->find($userId);
+        $pasante = Pasante::where('user_id', $userId)->first();
 
         $nombreCompleto = $user ? trim("{$user->nombres} {$user->apellidos}") : '';
         $area = $pasante->area ?? ($user?->estudiante?->carrera ?? 'Ingeniería en Sistemas y Redes Informáticas');
@@ -53,18 +55,22 @@ class ReporteController extends Controller
      */
     public function index(Request $request)
     {
-        $jwtUser = $request->attributes->get('jwt_user');
-        $userId = $jwtUser->id ?? $request->header('X-User-Id') ?? $request->query('user_id');
-        $pasanteId = $request->query('pasante_id');
+        $authUserId = $this->obtenerUsuarioIdJwt($request);
+        if ($authUserId === null) {
+            return $this->respuestaNoAutenticado('Usuario no autenticado.');
+        }
+
+        $esPrivilegiado = $this->esUsuarioPrivilegiado($request);
+        $userIdFiltro = $esPrivilegiado ? $request->query('user_id') : $authUserId;
+        $pasanteId = $esPrivilegiado ? $request->query('pasante_id') : null;
 
         $query = Reporte::with('actividades')
             ->withCount('actividades')
             ->orderByDesc('created_at');
 
-        // Filtrar directamente por el usuario (user_id de la tabla users) o pasante
-        if ($userId) {
-            $query->where('user_id', $userId);
-        } elseif ($pasanteId) {
+        if (!empty($userIdFiltro)) {
+            $query->where('user_id', $userIdFiltro);
+        } elseif (!empty($pasanteId)) {
             $query->where('pasante_id', $pasanteId);
         }
 
@@ -91,9 +97,9 @@ class ReporteController extends Controller
             ->withCount('reportes')
             ->orderByDesc('created_at');
 
-        if ($userId) {
-            $informesQuery->where('user_id', $userId);
-        } elseif ($pasanteId) {
+        if (!empty($userIdFiltro)) {
+            $informesQuery->where('user_id', $userIdFiltro);
+        } elseif (!empty($pasanteId)) {
             $informesQuery->where('pasante_id', $pasanteId);
         }
 
@@ -114,17 +120,26 @@ class ReporteController extends Controller
      * Obtener un reporte específico por su ID.
      * GET /api/reportes/{id}
      */
-    public function show($id)
+    public function show(Request $request, $id)
     {
+        $authUserId = $this->obtenerUsuarioIdJwt($request);
+        if ($authUserId === null) {
+            return $this->respuestaNoAutenticado('Usuario no autenticado.');
+        }
+
         $reporte = Reporte::with('actividades')
             ->withCount('actividades')
             ->find($id);
 
-        if (!$reporte) {
+        if ($reporte === null) {
             return response()->json([
                 'exito' => false,
                 'mensaje' => 'Reporte no encontrado'
             ], 404);
+        }
+
+        if (!$this->puedeAccederARecurso($request, (int) $reporte->user_id)) {
+            return $this->respuestaNoAutorizado('No tienes permiso para consultar este reporte.');
         }
 
         return response()->json([
@@ -139,23 +154,25 @@ class ReporteController extends Controller
      */
     public function store(Request $request)
     {
+        $authUserId = $this->obtenerUsuarioIdJwt($request);
+        if ($authUserId === null) {
+            return $this->respuestaNoAutenticado('Usuario no autenticado.');
+        }
+
         $this->normalizarDatosActividades($request);
         $validated = $this->validarDatosReporte($request, false);
 
-        $jwtUser = $request->attributes->get('jwt_user');
-        $userId = $validated['user_id'] ?? ($jwtUser->id ?? $request->header('X-User-Id'));
-
-        if (!$userId) {
-            return response()->json([
-                'exito' => false,
-                'mensaje' => 'No se encontró la identidad del usuario para vincular el reporte.'
-            ], 422);
+        $esPrivilegiado = $this->esUsuarioPrivilegiado($request);
+        if ($request->filled('user_id') && (int) $validated['user_id'] !== $authUserId && !$esPrivilegiado) {
+            return $this->respuestaNoAutorizado('No tienes permiso para crear un reporte a nombre de otro usuario.');
         }
 
-        $pasanteId = $validated['pasante_id'] ?? null;
-        if (!$pasanteId) {
+        $userId = $esPrivilegiado ? (int) ($validated['user_id'] ?? $authUserId) : $authUserId;
+
+        $pasanteId = $esPrivilegiado ? ($validated['pasante_id'] ?? null) : null;
+        if (empty($pasanteId)) {
             $pasante = Pasante::where('user_id', $userId)->first();
-            if ($pasante) {
+            if ($pasante !== null) {
                 $pasanteId = $pasante->id;
             }
         }
@@ -194,13 +211,22 @@ class ReporteController extends Controller
      */
     public function update(Request $request, $id)
     {
+        $authUserId = $this->obtenerUsuarioIdJwt($request);
+        if ($authUserId === null) {
+            return $this->respuestaNoAutenticado('Usuario no autenticado.');
+        }
+
         $reporte = Reporte::find($id);
 
-        if (!$reporte) {
+        if ($reporte === null) {
             return response()->json([
                 'exito' => false,
                 'mensaje' => 'Reporte no encontrado'
             ], 404);
+        }
+
+        if ((int) $reporte->user_id !== $authUserId) {
+            return $this->respuestaNoAutorizado('No tienes permiso para actualizar este reporte.');
         }
 
         $this->normalizarDatosActividades($request);
@@ -210,7 +236,7 @@ class ReporteController extends Controller
         $conteoEvidenciasAntes = count($reporte->evidencias ?? []);
         $urlsEvidencias = $this->procesarEvidencias($request, $reporte->evidencias ?? []);
 
-        return DB::transaction(function () use ($reporte, $validated, $urlsEvidencias, $conteoActividadesAntes, $conteoEvidenciasAntes, $request) {
+        return DB::transaction(function () use ($reporte, $validated, $urlsEvidencias, $conteoActividadesAntes, $conteoEvidenciasAntes, $authUserId) {
             $reporte->update([
                 'area_pasantia' => $validated['area_pasantia'],
                 'nombre_pasante' => $validated['nombre_pasante'],
@@ -227,19 +253,20 @@ class ReporteController extends Controller
                 $this->guardarActividades($reporte, $validated['actividades']);
             }
 
-            $userId = (int)($reporte->user_id ?? $request->user()?->id ?? $request->header('X-User-Id') ?? 1);
+            $userId = (int) ($reporte->user_id ?? $authUserId);
             $conteoActividadesDespues = isset($validated['actividades']) ? count($validated['actividades']) : $conteoActividadesAntes;
             $conteoEvidenciasDespues = count($urlsEvidencias);
 
             $this->registrarEventosActualizacionReporte(
                 $reporte,
                 $userId,
-                $validated,
-                $urlsEvidencias,
-                $conteoActividadesAntes,
-                $conteoActividadesDespues,
-                $conteoEvidenciasAntes,
-                $conteoEvidenciasDespues
+                [
+                    'mes' => $validated['mes'] ?? $reporte->mes,
+                    'actividades_antes' => $conteoActividadesAntes,
+                    'actividades_despues' => $conteoActividadesDespues,
+                    'evidencias_antes' => $conteoEvidenciasAntes,
+                    'evidencias_despues' => $conteoEvidenciasDespues,
+                ]
             );
 
             return response()->json([
@@ -254,15 +281,24 @@ class ReporteController extends Controller
      * Eliminar un reporte mensual, sus actividades y evidencias.
      * DELETE /api/reportes/{id}
      */
-    public function destroy($id)
+    public function destroy(Request $request, $id)
     {
+        $authUserId = $this->obtenerUsuarioIdJwt($request);
+        if ($authUserId === null) {
+            return $this->respuestaNoAutenticado('Usuario no autenticado.');
+        }
+
         $reporte = Reporte::find($id);
 
-        if (!$reporte) {
+        if ($reporte === null) {
             return response()->json([
                 'exito' => false,
                 'mensaje' => 'Reporte no encontrado'
             ], 404);
+        }
+
+        if ((int) $reporte->user_id !== $authUserId) {
+            return $this->respuestaNoAutorizado('No tienes permiso para eliminar este reporte.');
         }
 
         // Eliminar archivos físicos de evidencias si residen en storage local
@@ -289,13 +325,22 @@ class ReporteController extends Controller
      */
     public function cambiarEstado(Request $request, $id)
     {
+        $authUserId = $this->obtenerUsuarioIdJwt($request);
+        if ($authUserId === null) {
+            return $this->respuestaNoAutenticado('Usuario no autenticado.');
+        }
+
+        if (!$this->esUsuarioPrivilegiado($request)) {
+            return $this->respuestaNoAutorizado('Solo el personal autorizado puede cambiar el estado de un reporte.');
+        }
+
         $request->validate([
             'estado' => 'required|string|in:Enviado,En revisión,Aprobado,Observado',
         ]);
 
         $reporte = Reporte::find($id);
 
-        if (!$reporte) {
+        if ($reporte === null) {
             return response()->json([
                 'exito' => false,
                 'mensaje' => 'Reporte no encontrado'
@@ -319,13 +364,15 @@ class ReporteController extends Controller
             };
             $progresoCalculado = \App\Models\HistorialProgreso::calcularProgresoActual((int)$reporte->user_id, $estado === 'Aprobado');
             \App\Models\HistorialProgreso::registrar(
-                userId: (int)$reporte->user_id,
-                categoria: $categoria,
-                titulo: $titulo,
-                descripcion: "Reporte del mes de {$reporte->mes} marcado como {$estado}",
-                accionTexto: 'Ver reporte',
-                accionUrl: '/reportes/' . $reporte->id,
-                progreso: $progresoCalculado
+                (int) $reporte->user_id,
+                $categoria,
+                $titulo,
+                [
+                    'descripcion' => "Reporte del mes de {$reporte->mes} marcado como {$estado}",
+                    'accion_texto' => 'Ver reporte',
+                    'accion_url' => '/reportes/' . $reporte->id,
+                    'progreso' => $progresoCalculado,
+                ]
             );
 
             // Crear Notificación recibida para el pasante (ej. Observaciones o Aprobación)
@@ -338,13 +385,15 @@ class ReporteController extends Controller
                 : "El proceso de pasantía ha cambiado: tu reporte de {$reporte->mes} fue {$estado}.";
 
             \App\Models\Notificacion::crearNotificacion(
-                userId: (int)$reporte->user_id,
-                titulo: $tituloNotif,
-                mensaje: $mensajeNotif,
-                tipo: $esObservado ? 'observacion' : 'reporte',
-                origenTipo: $origenTipo,
-                remitenteNombre: $remitenteNombre,
-                enlace: '/reportes/' . $reporte->id
+                (int) $reporte->user_id,
+                $tituloNotif,
+                $mensajeNotif,
+                [
+                    'tipo' => $esObservado ? 'observacion' : 'reporte',
+                    'origen_tipo' => $origenTipo,
+                    'remitente_nombre' => $remitenteNombre,
+                    'enlace' => '/reportes/' . $reporte->id,
+                ]
             );
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::warning('No se pudo registrar historial o notificacion al cambiar estado: ' . $e->getMessage());
@@ -422,8 +471,10 @@ class ReporteController extends Controller
 
         if ($request->hasFile('imagenes')) {
             foreach ($request->file('imagenes') as $file) {
-                $path = $file->store('reportes/evidencias', 'public');
-                $urls[] = "/api/storage/{$path}";
+                $path = Storage::disk('public')->putFile('reportes/evidencias', $file);
+                if (is_string($path) && $path !== '') {
+                    $urls[] = "/api/storage/{$path}";
+                }
             }
         }
 
@@ -494,49 +545,58 @@ class ReporteController extends Controller
     {
         try {
             $progresoActual = \App\Models\HistorialProgreso::calcularProgresoActual($userId);
+            $enlaceReporte = '/reportes/' . $reporte->id;
 
             \App\Models\HistorialProgreso::registrar(
-                userId: $userId,
-                categoria: 'reportes',
-                titulo: 'Creación de reporte',
-                descripcion: "Creación de reporte del mes de {$validated['mes']}",
-                accionTexto: 'Ver reporte',
-                accionUrl: '/reportes/' . $reporte->id,
-                progreso: $progresoActual,
-                fechaExacta: now()->subMinutes(1)->toDateTimeString()
+                $userId,
+                'reportes',
+                'Creación de reporte',
+                [
+                    'descripcion' => "Creación de reporte del mes de {$validated['mes']}",
+                    'accion_texto' => 'Ver reporte',
+                    'accion_url' => $enlaceReporte,
+                    'progreso' => $progresoActual,
+                    'fecha_exacta' => now()->subMinutes(1)->toDateTimeString(),
+                ]
             );
 
             \App\Models\HistorialProgreso::registrar(
-                userId: $userId,
-                categoria: 'reportes',
-                titulo: 'Envío de reporte',
-                descripcion: "Envío de reporte del mes de {$validated['mes']}",
-                accionTexto: 'Ver reporte',
-                accionUrl: '/reportes/' . $reporte->id,
-                progreso: $progresoActual,
-                fechaExacta: now()->toDateTimeString()
+                $userId,
+                'reportes',
+                'Envío de reporte',
+                [
+                    'descripcion' => "Envío de reporte del mes de {$validated['mes']}",
+                    'accion_texto' => 'Ver reporte',
+                    'accion_url' => $enlaceReporte,
+                    'progreso' => $progresoActual,
+                    'fecha_exacta' => now()->toDateTimeString(),
+                ]
             );
 
             \App\Models\Notificacion::crearNotificacion(
-                userId: $userId,
-                titulo: 'Reporte enviado',
-                mensaje: "El reporte del mes de {$validated['mes']} ha sido enviado exitosamente.",
-                tipo: 'reporte',
-                origenTipo: 'sistema',
-                remitenteNombre: 'Notificaciones',
-                enlace: '/reportes/' . $reporte->id
+                $userId,
+                'Reporte enviado',
+                "El reporte del mes de {$validated['mes']} ha sido enviado exitosamente.",
+                [
+                    'tipo' => 'reporte',
+                    'origen_tipo' => 'sistema',
+                    'remitente_nombre' => 'Notificaciones',
+                    'enlace' => $enlaceReporte,
+                ]
             );
 
             if (!empty($urlsEvidencias)) {
                 \App\Models\HistorialProgreso::registrar(
-                    userId: $userId,
-                    categoria: 'anexos',
-                    titulo: 'Anexo agregado al reporte',
-                    descripcion: "Se han adjuntado imágenes de evidencia al reporte del mes de {$validated['mes']}",
-                    accionTexto: 'Ver reporte',
-                    accionUrl: '/reportes/' . $reporte->id,
-                    progreso: $progresoActual,
-                    fechaExacta: now()->toDateTimeString()
+                    $userId,
+                    'anexos',
+                    'Anexo agregado al reporte',
+                    [
+                        'descripcion' => "Se han adjuntado imágenes de evidencia al reporte del mes de {$validated['mes']}",
+                        'accion_texto' => 'Ver reporte',
+                        'accion_url' => $enlaceReporte,
+                        'progreso' => $progresoActual,
+                        'fecha_exacta' => now()->toDateTimeString(),
+                    ]
                 );
             }
         } catch (\Throwable $e) {
@@ -546,119 +606,134 @@ class ReporteController extends Controller
 
     /**
      * Registra historial y notificaciones para actualización de reporte.
+     *
+     * @param  array{mes: string, actividades_antes: int, actividades_despues: int, evidencias_antes: int, evidencias_despues: int}  $datosActualizacion
      */
     private function registrarEventosActualizacionReporte(
         Reporte $reporte,
         int $userId,
-        array $validated,
-        array $urlsEvidencias,
-        int $conteoActividadesAntes,
-        int $conteoActividadesDespues,
-        int $conteoEvidenciasAntes,
-        int $conteoEvidenciasDespues
+        array $datosActualizacion
     ): void {
         try {
             $progresoActual = \App\Models\HistorialProgreso::calcularProgresoActual($userId);
-            $mesReporte = $validated['mes'] ?? $reporte->mes;
+            $mesReporte = $datosActualizacion['mes'];
             $enlaceReporte = '/reportes/' . $reporte->id;
 
-            $seAgregoActividad = ($conteoActividadesDespues > $conteoActividadesAntes);
-            $seAgregoEvidencia = ($conteoEvidenciasDespues > $conteoEvidenciasAntes);
+            $seAgregoActividad = ($datosActualizacion['actividades_despues'] > $datosActualizacion['actividades_antes']);
+            $seAgregoEvidencia = ($datosActualizacion['evidencias_despues'] > $datosActualizacion['evidencias_antes']);
 
             if ($seAgregoActividad && $seAgregoEvidencia) {
                 \App\Models\HistorialProgreso::registrar(
-                    userId: $userId,
-                    categoria: 'reportes',
-                    titulo: 'Nueva actividad agregada',
-                    descripcion: "Se ha agregado una nueva actividad al reporte del mes de {$mesReporte}",
-                    accionTexto: 'Ver reporte',
-                    accionUrl: $enlaceReporte,
-                    progreso: $progresoActual,
-                    fechaExacta: now()->subSeconds(2)->toDateTimeString()
+                    $userId,
+                    'reportes',
+                    'Nueva actividad agregada',
+                    [
+                        'descripcion' => "Se ha agregado una nueva actividad al reporte del mes de {$mesReporte}",
+                        'accion_texto' => 'Ver reporte',
+                        'accion_url' => $enlaceReporte,
+                        'progreso' => $progresoActual,
+                        'fecha_exacta' => now()->subSeconds(2)->toDateTimeString(),
+                    ]
                 );
 
                 \App\Models\HistorialProgreso::registrar(
-                    userId: $userId,
-                    categoria: 'anexos',
-                    titulo: 'Anexo agregado al reporte',
-                    descripcion: "Se ha agregado una nueva imagen de evidencia al reporte del mes de {$mesReporte}",
-                    accionTexto: 'Ver reporte',
-                    accionUrl: $enlaceReporte,
-                    progreso: $progresoActual,
-                    fechaExacta: now()->toDateTimeString()
+                    $userId,
+                    'anexos',
+                    'Anexo agregado al reporte',
+                    [
+                        'descripcion' => "Se ha agregado una nueva imagen de evidencia al reporte del mes de {$mesReporte}",
+                        'accion_texto' => 'Ver reporte',
+                        'accion_url' => $enlaceReporte,
+                        'progreso' => $progresoActual,
+                        'fecha_exacta' => now()->toDateTimeString(),
+                    ]
                 );
 
                 \App\Models\Notificacion::crearNotificacion(
-                    userId: $userId,
-                    titulo: 'Cambios en reporte',
-                    mensaje: "Se ha agregado una nueva actividad y una nueva imagen de evidencia al reporte del mes de {$mesReporte}.",
-                    tipo: 'reporte',
-                    origenTipo: 'sistema',
-                    remitenteNombre: 'Notificaciones',
-                    enlace: $enlaceReporte
+                    $userId,
+                    'Cambios en reporte',
+                    "Se ha agregado una nueva actividad y una nueva imagen de evidencia al reporte del mes de {$mesReporte}.",
+                    [
+                        'tipo' => 'reporte',
+                        'origen_tipo' => 'sistema',
+                        'remitente_nombre' => 'Notificaciones',
+                        'enlace' => $enlaceReporte,
+                    ]
                 );
-            } elseif ($seAgregoActividad) {
+            } elseif ($seAgregoActividad === true) {
                 \App\Models\HistorialProgreso::registrar(
-                    userId: $userId,
-                    categoria: 'reportes',
-                    titulo: 'Nueva actividad agregada',
-                    descripcion: "Se ha agregado una nueva actividad al reporte del mes de {$mesReporte}",
-                    accionTexto: 'Ver reporte',
-                    accionUrl: $enlaceReporte,
-                    progreso: $progresoActual,
-                    fechaExacta: now()->toDateTimeString()
+                    $userId,
+                    'reportes',
+                    'Nueva actividad agregada',
+                    [
+                        'descripcion' => "Se ha agregado una nueva actividad al reporte del mes de {$mesReporte}",
+                        'accion_texto' => 'Ver reporte',
+                        'accion_url' => $enlaceReporte,
+                        'progreso' => $progresoActual,
+                        'fecha_exacta' => now()->toDateTimeString(),
+                    ]
                 );
 
                 \App\Models\Notificacion::crearNotificacion(
-                    userId: $userId,
-                    titulo: 'Nueva actividad en reporte',
-                    mensaje: "Se ha agregado una nueva actividad al reporte del mes de {$mesReporte}.",
-                    tipo: 'reporte',
-                    origenTipo: 'sistema',
-                    remitenteNombre: 'Notificaciones',
-                    enlace: $enlaceReporte
+                    $userId,
+                    'Nueva actividad en reporte',
+                    "Se ha agregado una nueva actividad al reporte del mes de {$mesReporte}.",
+                    [
+                        'tipo' => 'reporte',
+                        'origen_tipo' => 'sistema',
+                        'remitente_nombre' => 'Notificaciones',
+                        'enlace' => $enlaceReporte,
+                    ]
                 );
-            } elseif ($seAgregoEvidencia) {
+            } elseif ($seAgregoEvidencia === true) {
                 \App\Models\HistorialProgreso::registrar(
-                    userId: $userId,
-                    categoria: 'anexos',
-                    titulo: 'Anexo agregado al reporte',
-                    descripcion: "Se ha agregado una nueva imagen de evidencia al reporte del mes de {$mesReporte}",
-                    accionTexto: 'Ver reporte',
-                    accionUrl: $enlaceReporte,
-                    progreso: $progresoActual,
-                    fechaExacta: now()->toDateTimeString()
+                    $userId,
+                    'anexos',
+                    'Anexo agregado al reporte',
+                    [
+                        'descripcion' => "Se ha agregado una nueva imagen de evidencia al reporte del mes de {$mesReporte}",
+                        'accion_texto' => 'Ver reporte',
+                        'accion_url' => $enlaceReporte,
+                        'progreso' => $progresoActual,
+                        'fecha_exacta' => now()->toDateTimeString(),
+                    ]
                 );
 
                 \App\Models\Notificacion::crearNotificacion(
-                    userId: $userId,
-                    titulo: 'Nueva imagen en reporte',
-                    mensaje: "Se ha agregado una nueva imagen de evidencia al reporte del mes de {$mesReporte}.",
-                    tipo: 'reporte',
-                    origenTipo: 'sistema',
-                    remitenteNombre: 'Notificaciones',
-                    enlace: $enlaceReporte
+                    $userId,
+                    'Nueva imagen en reporte',
+                    "Se ha agregado una nueva imagen de evidencia al reporte del mes de {$mesReporte}.",
+                    [
+                        'tipo' => 'reporte',
+                        'origen_tipo' => 'sistema',
+                        'remitente_nombre' => 'Notificaciones',
+                        'enlace' => $enlaceReporte,
+                    ]
                 );
             } else {
                 \App\Models\HistorialProgreso::registrar(
-                    userId: $userId,
-                    categoria: 'reportes',
-                    titulo: 'Actualización de reporte',
-                    descripcion: "Se han actualizado los datos del reporte del mes de {$mesReporte}",
-                    accionTexto: 'Ver reporte',
-                    accionUrl: $enlaceReporte,
-                    progreso: $progresoActual,
-                    fechaExacta: now()->toDateTimeString()
+                    $userId,
+                    'reportes',
+                    'Actualización de reporte',
+                    [
+                        'descripcion' => "Se han actualizado los datos del reporte del mes de {$mesReporte}",
+                        'accion_texto' => 'Ver reporte',
+                        'accion_url' => $enlaceReporte,
+                        'progreso' => $progresoActual,
+                        'fecha_exacta' => now()->toDateTimeString(),
+                    ]
                 );
 
                 \App\Models\Notificacion::crearNotificacion(
-                    userId: $userId,
-                    titulo: 'Reporte actualizado',
-                    mensaje: "El reporte del mes de {$mesReporte} ha sido actualizado correctamente.",
-                    tipo: 'reporte',
-                    origenTipo: 'sistema',
-                    remitenteNombre: 'Notificaciones',
-                    enlace: $enlaceReporte
+                    $userId,
+                    'Reporte actualizado',
+                    "El reporte del mes de {$mesReporte} ha sido actualizado correctamente.",
+                    [
+                        'tipo' => 'reporte',
+                        'origen_tipo' => 'sistema',
+                        'remitente_nombre' => 'Notificaciones',
+                        'enlace' => $enlaceReporte,
+                    ]
                 );
             }
         } catch (\Throwable $e) {

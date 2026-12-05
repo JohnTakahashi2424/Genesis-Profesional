@@ -130,27 +130,25 @@ class Notificacion extends Model
     }
 
     /**
-     * Helper estático para enviar una notificación rápidamente desde cualquier controlador o evento.
+     * Crea una notificación para el usuario a partir de opciones configurables.
+     *
+     * @param  array{tipo?: string, origen_tipo?: string, remitente_nombre?: ?string, remitente_id?: ?int, enlace?: ?string}  $opciones
      */
     public static function crearNotificacion(
         int $userId,
         string $titulo,
         string $mensaje,
-        string $tipo = 'general',
-        string $origenTipo = 'sistema',
-        ?string $remitenteNombre = 'Notificaciones',
-        ?int $remitenteId = null,
-        ?string $enlace = null
+        array $opciones = []
     ): self {
         return self::create([
             'user_id'          => $userId,
             'titulo'           => $titulo,
             'mensaje'          => $mensaje,
-            'tipo'             => $tipo,
-            'origen_tipo'      => $origenTipo,
-            'remitente_nombre' => $remitenteNombre ?? 'Notificaciones',
-            'remitente_id'     => $remitenteId,
-            'enlace'           => $enlace,
+            'tipo'             => $opciones['tipo'] ?? 'general',
+            'origen_tipo'      => $opciones['origen_tipo'] ?? 'sistema',
+            'remitente_nombre' => $opciones['remitente_nombre'] ?? 'Notificaciones',
+            'remitente_id'     => $opciones['remitente_id'] ?? null,
+            'enlace'           => $opciones['enlace'] ?? null,
             'leido_at'         => null,
         ]);
     }

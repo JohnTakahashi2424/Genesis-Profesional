@@ -10,6 +10,9 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use App\Http\Requests\RegistroRequest;
 use App\Http\Requests\LoginRequest;
+use App\Http\Requests\EnviarCodigoRequest;
+use App\Http\Requests\VerificarCodigoRequest;
+use App\Http\Requests\RestablecerContrasenaRequest;
 use App\Models\User;
 use App\Models\Estudiante;
 use App\Services\JwtService;
@@ -36,7 +39,7 @@ class AuthController extends Controller
         // 2. Buscar el usuario en la tabla 'users'
         $user = User::whereRaw('LOWER(correo_institucional) = ?', [$correo])->first();
 
-        if (!$user) {
+        if ($user === null) {
             return response()->json([
                 'status' => 'error',
                 'mensaje' => 'No se encontró ninguna cuenta registrada con este correo institucional.'
@@ -127,13 +130,13 @@ class AuthController extends Controller
             ->first();
 
         $personal = null;
-        if (!$estudiante && Schema::hasTable('personal_administrativo')) {
+        if ($estudiante === null && Schema::hasTable('personal_administrativo')) {
             $personal = DB::table('personal_administrativo')
                 ->where('correo_institucional', $correo)
                 ->first();
         }
 
-        if (!$estudiante && !$personal) {
+        if ($estudiante === null && $personal === null) {
             return response()->json([
                 'status' => 'error',
                 'mensaje' => 'No se puede crear la cuenta: el correo no fue encontrado en la base de datos de la universidad.'
@@ -149,7 +152,7 @@ class AuthController extends Controller
 
         // 5. Determinación de rol inicial
         $rol = 'estudiante';
-        if ($personal) {
+        if ($personal !== null) {
             $rol = $personal->cargo ?? 'supervisor';
         }
 
@@ -169,12 +172,14 @@ class AuthController extends Controller
             // Generar notificación inicial de bienvenida vinculada al ID del nuevo usuario
             try {
                 \App\Models\Notificacion::crearNotificacion(
-                    userId: $user->id,
-                    titulo: 'Bienvenido a Génesis Profesional',
-                    mensaje: 'Tu cuenta ha sido creada exitosamente. Completa tu perfil profesional para dar inicio a tu proceso de pasantías.',
-                    tipo: 'general',
-                    origenTipo: 'sistema',
-                    remitenteNombre: 'Notificaciones'
+                    $user->id,
+                    'Bienvenido a Génesis Profesional',
+                    'Tu cuenta ha sido creada exitosamente. Completa tu perfil profesional para dar inicio a tu proceso de pasantías.',
+                    [
+                        'tipo' => 'general',
+                        'origen_tipo' => 'sistema',
+                        'remitente_nombre' => 'Notificaciones',
+                    ]
                 );
             } catch (\Throwable $notifEx) {
                 Log::warning('No se pudo generar notificación inicial de bienvenida: ' . $notifEx->getMessage());
@@ -190,7 +195,7 @@ class AuthController extends Controller
                 'rol' => $user->rol,
             ];
 
-            if ($estudiante) {
+            if ($estudiante !== null) {
                 $usuarioData['codigo_estudiante'] = $estudiante->codigo_estudiante;
                 $usuarioData['carrera'] = $estudiante->carrera;
             }
@@ -242,7 +247,7 @@ class AuthController extends Controller
 
         // 2. Verificar si ya existe una cuenta de usuario con este correo
         $existe = User::whereRaw('LOWER(correo_institucional) = ?', [$correo])->exists();
-        if ($existe) {
+        if ($existe === true) {
             return response()->json([
                 'status' => 'error',
                 'disponible' => false,
@@ -257,13 +262,13 @@ class AuthController extends Controller
             ->first();
 
         $personal = null;
-        if (!$estudiante && Schema::hasTable('personal_administrativo')) {
+        if ($estudiante === null && Schema::hasTable('personal_administrativo')) {
             $personal = DB::table('personal_administrativo')
                 ->where('correo_institucional', $correo)
                 ->first();
         }
 
-        if (!$estudiante && !$personal) {
+        if ($estudiante === null && $personal === null) {
             return response()->json([
                 'status' => 'error',
                 'disponible' => false,
@@ -291,19 +296,19 @@ class AuthController extends Controller
         return app(RecuperacionPasswordController::class)->verificarCorreoRecuperacion($request);
     }
 
-    public function enviarCodigo(Request $request)
+    public function enviarCodigo(EnviarCodigoRequest $request)
     {
-        return app(RecuperacionPasswordController::class)->enviarCodigo(app(\App\Http\Requests\EnviarCodigoRequest::class));
+        return app(RecuperacionPasswordController::class)->enviarCodigo($request);
     }
 
-    public function verificarCodigo(Request $request)
+    public function verificarCodigo(VerificarCodigoRequest $request)
     {
-        return app(RecuperacionPasswordController::class)->verificarCodigo(app(\App\Http\Requests\VerificarCodigoRequest::class));
+        return app(RecuperacionPasswordController::class)->verificarCodigo($request);
     }
 
-    public function recuperar(Request $request)
+    public function recuperar(RestablecerContrasenaRequest $request)
     {
-        return app(RecuperacionPasswordController::class)->recuperar(app(\App\Http\Requests\RestablecerContrasenaRequest::class));
+        return app(RecuperacionPasswordController::class)->recuperar($request);
     }
 
     /**
@@ -313,13 +318,15 @@ class AuthController extends Controller
     public function logout(Request $request)
     {
         $token = $request->bearerToken();
-        if ($token) {
-            JwtService::invalidarToken($token);
-        }
+        $revocado = $token ? JwtService::invalidarToken($token) : true;
+        $mensaje = $revocado
+            ? 'Sesión cerrada correctamente y token destruido.'
+            : 'Sesión cerrada en el cliente, pero no fue posible registrar el token en la lista negra del servidor.';
 
         return response()->json([
             'status' => 'success',
-            'mensaje' => 'Sesión cerrada correctamente y token destruido.'
+            'mensaje' => $mensaje,
+            'revocado' => $revocado,
         ], 200);
     }
 }

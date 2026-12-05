@@ -4,12 +4,17 @@ namespace App\Services;
 
 use Firebase\JWT\JWT;
 use Firebase\JWT\Key;
-use Firebase\JWT\ExpiredException;
-use Firebase\JWT\SignatureInvalidException;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use App\Models\User;
-use Exception;
+use DomainException;
+use ErrorException;
+use InvalidArgumentException;
+use PDOException;
+use Psr\SimpleCache\InvalidArgumentException as CacheInvalidArgumentException;
+use UnexpectedValueException;
 
 class JwtService
 {
@@ -70,11 +75,8 @@ class JwtService
 
         try {
             return JWT::decode($token, new Key(self::obtenerSecretKey(), 'HS256'));
-        } catch (ExpiredException $e) {
-            return null;
-        } catch (SignatureInvalidException $e) {
-            return null;
-        } catch (Exception $e) {
+        } catch (UnexpectedValueException | DomainException | InvalidArgumentException $e) {
+            // UnexpectedValueException cubre ExpiredException, SignatureInvalidException y BeforeValidException
             return null;
         }
     }
@@ -91,19 +93,23 @@ class JwtService
             return false;
         }
 
-        try {
-            $payload = self::validarToken($token);
-            $exp = $payload->exp ?? (time() + 86400);
-            $ttlRestante = max(60, $exp - time());
+        $payload = self::validarToken($token);
+        if ($payload !== null && isset($payload->exp)) {
+            $ttlRestante = max(60, (int) $payload->exp - time());
+        } else {
+            // Token expirado o no decodificable: mantenerlo en lista negra 1 hora (3600 s)
+            $ttlRestante = 3600;
+        }
 
-            // Agregar el hash del token a la lista negra por la duración restante de su validez
-            $tokenHash = hash('sha256', $token);
-            Cache::put('jwt_blacklist:' . $tokenHash, true, $ttlRestante);
-            return true;
-        } catch (Exception $e) {
-            // Incluso si no se decodifica por expiración, agregarlo a la lista negra por al menos 1 hora
-            Cache::put('jwt_blacklist:' . hash('sha256', $token), true, 3600);
-            return true;
+        // Agregar el hash del token a la lista negra por la duración restante de su validez
+        $tokenHash = hash('sha256', $token);
+        try {
+            return Cache::put('jwt_blacklist:' . $tokenHash, true, $ttlRestante);
+        } catch (CacheInvalidArgumentException | QueryException | PDOException | ErrorException $e) {
+            Log::error('No se pudo agregar el token JWT a la lista negra en cache.', [
+                'exception' => get_class($e),
+            ]);
+            return false;
         }
     }
 

@@ -45,9 +45,6 @@ Route::prefix('auth')->group(function () {
     Route::post('/recuperar', [RecuperacionPasswordController::class, 'recuperar'])->name('api.auth.recuperar');
 });
 
-// Conteo rápido de notificaciones no leídas (soporta JWT o query params)
-Route::get('/notificaciones/contador', [NotificacionController::class, 'contador'])->name('api.notificaciones.contador');
-
 // Rutas protegidas mediante autenticación JWT
 Route::middleware('jwt.auth')->group(function () {
     // Cierre de sesión y destrucción de token

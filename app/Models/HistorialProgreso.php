@@ -72,7 +72,7 @@ class HistorialProgreso extends Model
     public function getFechaAgrupadaAttribute(): string
     {
         $fecha = $this->fecha_exacta ?? $this->created_at;
-        if (!$fecha) {
+        if (empty($fecha)) {
             return '';
         }
 
@@ -88,7 +88,7 @@ class HistorialProgreso extends Model
     public function getFechaHoraFormateadaAttribute(): string
     {
         $fecha = $this->fecha_exacta ?? $this->created_at;
-        if (!$fecha) {
+        if (empty($fecha)) {
             return '';
         }
 
@@ -183,27 +183,25 @@ class HistorialProgreso extends Model
     }
 
     /**
-     * Helper para registrar una nueva actividad de progreso fácilmente desde cualquier módulo.
+     * Registra un hito de progreso para el estudiante a partir de opciones nombradas.
+     *
+     * @param  array{descripcion?: ?string, accion_texto?: string, accion_url?: ?string, progreso?: int, fecha_exacta?: ?string}  $detalles
      */
     public static function registrar(
         int $userId,
         string $categoria,
         string $titulo,
-        ?string $descripcion = null,
-        ?string $accionTexto = 'Ver reporte',
-        ?string $accionUrl = null,
-        int $progreso = 0,
-        ?string $fechaExacta = null
+        array $detalles = []
     ): self {
         return self::create([
             'user_id' => $userId,
             'categoria' => $categoria,
             'titulo' => $titulo,
-            'descripcion' => $descripcion,
-            'accion_texto' => $accionTexto,
-            'accion_url' => $accionUrl,
-            'progreso' => $progreso,
-            'fecha_exacta' => $fechaExacta ?? now(),
+            'descripcion' => $detalles['descripcion'] ?? null,
+            'accion_texto' => array_key_exists('accion_texto', $detalles) ? $detalles['accion_texto'] : 'Ver reporte',
+            'accion_url' => $detalles['accion_url'] ?? null,
+            'progreso' => $detalles['progreso'] ?? 0,
+            'fecha_exacta' => $detalles['fecha_exacta'] ?? now(),
         ]);
     }
 }

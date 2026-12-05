@@ -127,7 +127,7 @@ class CvStorageService
 
         try {
             $user = User::find($usuarioId);
-            if ($user) {
+            if ($user !== null) {
                 $user->foto = $fotoUrl;
                 $user->foto_url = $fotoUrl;
                 $user->save();

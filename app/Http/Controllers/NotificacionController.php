@@ -6,7 +6,6 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 use App\Models\Notificacion;
 use App\Models\User;
-use App\Services\JwtService;
 
 class NotificacionController extends Controller
 {
@@ -16,32 +15,17 @@ class NotificacionController extends Controller
      */
     public function contador(Request $request)
     {
-        $jwtUser = $request->attributes->get('jwt_user');
+        $userId = $this->obtenerUsuarioIdJwt($request);
 
-        if (!$jwtUser && $request->bearerToken()) {
-            $payload = JwtService::validarToken($request->bearerToken());
-            $jwtUser = $payload->user ?? null;
+        if ($userId === null) {
+            return $this->respuestaNoAutenticado('Usuario no autenticado.');
         }
 
-        $userId = $jwtUser->id ?? $request->header('X-User-Id') ?? $request->query('user_id');
-
-        if (!$userId && $request->has('correo')) {
-            $userId = User::where('correo_institucional', $request->query('correo'))->value('id');
-        }
-
-        if (!$userId) {
-            return response()->json([
-                'exito' => true,
-                'user_id' => null,
-                'no_leidas_count' => 0,
-            ]);
-        }
-
-        $noLeidasCount = Notificacion::paraUsuario((int)$userId)->noLeidas()->count();
+        $noLeidasCount = Notificacion::paraUsuario($userId)->noLeidas()->count();
 
         return response()->json([
             'exito' => true,
-            'user_id' => (int)$userId,
+            'user_id' => $userId,
             'no_leidas_count' => $noLeidasCount,
         ]);
     }
@@ -74,25 +58,15 @@ class NotificacionController extends Controller
             ], 422);
         }
 
-        // 2. Resolver identidad del usuario autenticado
-        $jwtUser = $request->attributes->get('jwt_user');
-        $userId = $jwtUser->id ?? $request->header('X-User-Id') ?? $request->query('user_id');
+        // 2. Resolver identidad exclusivamente desde el JWT autenticado
+        $userId = $this->obtenerUsuarioIdJwt($request);
 
-        if (!$userId && $request->has('correo')) {
-            $userId = User::where('correo_institucional', $request->query('correo'))->value('id');
-        }
-
-        if (!$userId) {
-            return response()->json([
-                'exito' => true,
-                'total' => 0,
-                'no_leidas_count' => 0,
-                'items' => [],
-            ]);
+        if ($userId === null) {
+            return $this->respuestaNoAutenticado('Usuario no autenticado.');
         }
 
         // 3. Consulta base aislada por usuario
-        $query = Notificacion::paraUsuario((int)$userId);
+        $query = Notificacion::paraUsuario($userId);
 
         // Filtro 1: Lectura ('no_leidos' o 'leidos')
         $estado = strtolower($request->query('estado', 'todos'));
@@ -139,24 +113,22 @@ class NotificacionController extends Controller
      */
     public function marcarLeida(Request $request, $id)
     {
-        $jwtUser = $request->attributes->get('jwt_user');
-        $userId = $jwtUser->id ?? $request->header('X-User-Id') ?? $request->query('user_id') ?? $request->input('user_id');
-
-        if (!$userId && $request->has('correo')) {
-            $userId = User::where('correo_institucional', $request->query('correo'))->value('id');
+        $userId = $this->obtenerUsuarioIdJwt($request);
+        if ($userId === null) {
+            return $this->respuestaNoAutenticado('Usuario no autenticado.');
         }
 
-        $query = Notificacion::where('id', $id);
-        if ($userId) {
-            $query->where('user_id', (int)$userId);
-        }
-        $notificacion = $query->first();
+        $notificacion = Notificacion::find($id);
 
-        if (!$notificacion) {
+        if ($notificacion === null) {
             return response()->json([
                 'exito' => false,
-                'mensaje' => 'Notificación no encontrada o no pertenece al usuario autenticado.',
+                'mensaje' => 'Notificación no encontrada.',
             ], 404);
+        }
+
+        if ((int) $notificacion->user_id !== $userId) {
+            return $this->respuestaNoAutorizado('No tienes permiso para modificar esta notificación.');
         }
 
         $notificacion->marcarComoLeida();
@@ -176,21 +148,13 @@ class NotificacionController extends Controller
      */
     public function marcarTodasLeidas(Request $request)
     {
-        $jwtUser = $request->attributes->get('jwt_user');
-        $userId = $jwtUser->id ?? $request->header('X-User-Id') ?? $request->query('user_id') ?? $request->input('user_id');
+        $userId = $this->obtenerUsuarioIdJwt($request);
 
-        if (!$userId && $request->has('correo')) {
-            $userId = User::where('correo_institucional', $request->query('correo'))->value('id');
+        if ($userId === null) {
+            return $this->respuestaNoAutenticado('Usuario no autenticado.');
         }
 
-        if (!$userId) {
-            return response()->json([
-                'exito' => false,
-                'mensaje' => 'Usuario no autenticado.',
-            ], 401);
-        }
-
-        Notificacion::paraUsuario((int)$userId)
+        Notificacion::paraUsuario($userId)
             ->noLeidas()
             ->update(['leido_at' => now()]);
 
@@ -207,24 +171,22 @@ class NotificacionController extends Controller
      */
     public function destroy(Request $request, $id)
     {
-        $jwtUser = $request->attributes->get('jwt_user');
-        $userId = $jwtUser->id ?? $request->header('X-User-Id') ?? $request->query('user_id');
-
-        if (!$userId && $request->has('correo')) {
-            $userId = User::where('correo_institucional', $request->query('correo'))->value('id');
+        $userId = $this->obtenerUsuarioIdJwt($request);
+        if ($userId === null) {
+            return $this->respuestaNoAutenticado('Usuario no autenticado.');
         }
 
-        $query = Notificacion::where('id', $id);
-        if ($userId) {
-            $query->where('user_id', (int)$userId);
-        }
-        $notificacion = $query->first();
+        $notificacion = Notificacion::find($id);
 
-        if (!$notificacion) {
+        if ($notificacion === null) {
             return response()->json([
                 'exito' => false,
-                'mensaje' => 'Notificación no encontrada o no pertenece al usuario autenticado.',
+                'mensaje' => 'Notificación no encontrada.',
             ], 404);
+        }
+
+        if ((int) $notificacion->user_id !== $userId) {
+            return $this->respuestaNoAutorizado('No tienes permiso para eliminar esta notificación.');
         }
 
         $userIdNotif = $notificacion->user_id;
@@ -245,6 +207,11 @@ class NotificacionController extends Controller
      */
     public function store(Request $request)
     {
+        $authUserId = $this->obtenerUsuarioIdJwt($request);
+        if ($authUserId === null) {
+            return $this->respuestaNoAutenticado('Usuario no autenticado.');
+        }
+
         $validador = Validator::make($request->all(), [
             'user_id'          => 'required|integer|exists:users,id',
             'titulo'           => 'required|string|min:3|max:150',
@@ -269,13 +236,23 @@ class NotificacionController extends Controller
             ], 422);
         }
 
+        $targetUserId = (int) $request->input('user_id');
+        $esPrivilegiado = $this->esUsuarioPrivilegiado($request);
+        if ($targetUserId !== $authUserId && !$esPrivilegiado) {
+            return $this->respuestaNoAutorizado('No tienes permiso para enviar notificaciones a otros usuarios.');
+        }
+
+        $remitenteId = $esPrivilegiado
+            ? ($request->input('remitente_id') ?? $authUserId)
+            : $authUserId;
+
         $notificacion = Notificacion::create([
-            'user_id'          => $request->input('user_id'),
+            'user_id'          => $targetUserId,
             'titulo'           => trim($request->input('titulo')),
             'mensaje'          => trim($request->input('mensaje')),
             'origen_tipo'      => $request->input('origen_tipo', 'sistema'),
             'remitente_nombre' => $request->input('remitente_nombre', 'Notificaciones'),
-            'remitente_id'     => $request->input('remitente_id'),
+            'remitente_id'     => $remitenteId,
             'tipo'             => $request->input('tipo', 'general'),
             'enlace'           => $request->input('enlace'),
             'leido_at'         => null,

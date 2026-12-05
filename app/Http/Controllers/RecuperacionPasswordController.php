@@ -25,7 +25,7 @@ class RecuperacionPasswordController extends Controller
         $correo = strtolower(trim($request->correo));
         $user = User::where('correo_institucional', $correo)->first();
 
-        if (!$user) {
+        if ($user === null) {
             return response()->json([
                 'status' => 'error',
                 'existe' => false,
@@ -50,7 +50,7 @@ class RecuperacionPasswordController extends Controller
 
         // 1. Buscar que el usuario exista en la tabla users
         $user = User::where('correo_institucional', $correo)->first();
-        if (!$user) {
+        if ($user === null) {
             return response()->json([
                 'status' => 'error',
                 'mensaje' => 'No se encontró ninguna cuenta asociada a este correo institucional.'
@@ -101,7 +101,7 @@ class RecuperacionPasswordController extends Controller
             ->latest()
             ->first();
 
-        if (!$registro || !$registro->esValido()) {
+        if ($registro === null || !$registro->esValido()) {
             return response()->json([
                 'status' => 'error',
                 'valido' => false,
@@ -144,7 +144,7 @@ class RecuperacionPasswordController extends Controller
             ->latest()
             ->first();
 
-        if (!$registro || !$registro->esValido()) {
+        if ($registro === null || !$registro->esValido()) {
             return response()->json([
                 'status' => 'error',
                 'mensaje' => 'El código de verificación ha expirado o ya fue utilizado.'
@@ -153,7 +153,7 @@ class RecuperacionPasswordController extends Controller
 
         // 2. Buscar usuario
         $user = User::where('correo_institucional', $correo)->first();
-        if (!$user) {
+        if ($user === null) {
             return response()->json([
                 'status' => 'error',
                 'mensaje' => 'No se encontró la cuenta de usuario especificada.'
