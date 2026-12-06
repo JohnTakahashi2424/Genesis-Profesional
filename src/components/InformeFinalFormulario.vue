@@ -35,7 +35,7 @@ const form = ref({
   generalidades: '',
   procedimiento_pasantia: '',
   descripcion_empresa: '',
-  descripcion_pasantia: '',
+  descripcion_pasantia: ''
 })
 
 // Control de validación visual al enviar
@@ -330,8 +330,8 @@ const cargarDatosIniciales = async () => {
       )
       actualizarColumnasPresupuesto()
     }
-  } catch {
-    console.info('No se encontraron reportes o usuario nuevo.')
+  } catch (error) {
+    console.info('No se encontraron reportes o usuario nuevo.', error?.message)
     reportesDisponibles.value = []
     actualizarColumnasPresupuesto()
   } finally {

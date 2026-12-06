@@ -3,6 +3,7 @@ import { authStorage } from '../utils/storage'
 import { logger } from '../utils/logger'
 import { normalizarUrlFoto } from '../utils/url'
 import { mapPathToItem, resolverNavegacionPanel } from '../utils/routing'
+import { navegarHistorial } from '../utils/navegacion'
 import {
   construirNombreCompletoUsuario,
   construirConfigContadorNotificaciones,
@@ -67,8 +68,8 @@ const consultarContadorRespaldo = async (errorPrincipal) => {
     if (typeof resFallback.data?.no_leidas_count === 'number') {
       notificacionesNoLeidas.value = resFallback.data.no_leidas_count
     }
-  } catch {
-    logger.warn('Error al consultar contador de notificaciones:', errorPrincipal?.message)
+  } catch (error) {
+    logger.warn('Error al consultar contador de notificaciones:', errorPrincipal?.message, error?.message)
   }
 }
 
@@ -214,7 +215,7 @@ const navegarA = (item, subvista = null, targetId = null) => {
     localStorage.removeItem('genesis_crear_informe_final')
   }
   if (window.location.pathname !== nav.targetPath) {
-    window.history.pushState({ item }, '', nav.targetPath)
+    navegarHistorial(nav.targetPath, { item })
   }
 }
 

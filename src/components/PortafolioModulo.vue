@@ -5,6 +5,7 @@ import { logger } from '../utils/logger'
 import { ref, onMounted } from 'vue'
 import axios from 'axios'
 import { sanitizarUrlSegura, abrirUrlSegura } from '../utils/url'
+import { mostrarAviso } from '../utils/avisos'
 
 const emit = defineEmits(['volver'])
 
@@ -176,7 +177,7 @@ const eliminarPortafolio = async (id) => {
     await cargarPortafolios()
   } catch (err) {
     logger.error('Error al eliminar portafolio:', err)
-    alert(err.response?.data?.mensaje || 'No fue posible eliminar el enlace.')
+    mostrarAviso(err.response?.data?.mensaje || 'No fue posible eliminar el enlace.')
   }
 }
 

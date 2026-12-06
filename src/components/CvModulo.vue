@@ -9,6 +9,7 @@ import { logger } from '../utils/logger'
 import html2canvas from 'html2canvas'
 import { subirImagenBase64 } from '../services/firebase'
 import { normalizarUrlFoto, sanitizarUrlSegura, abrirUrlSegura } from '../utils/url'
+import { mostrarAviso } from '../utils/avisos'
 
 const props = defineProps({
   cvInicial: {
@@ -205,7 +206,7 @@ const handleSubirFoto = (evento) => {
   const archivo = evento.target.files[0]
   if (!archivo) return
   if (!archivo.type.startsWith('image/')) {
-    alert('Por favor seleccione una imagen válida.')
+    mostrarAviso('Por favor seleccione una imagen válida.')
     return
   }
   const reader = new FileReader()
@@ -528,7 +529,7 @@ const descargarPdfDirecto = async () => {
     doc.save(nombre)
   } catch (err) {
     logger.error('Error al descargar PDF:', err)
-    alert('Ocurrió un error al generar el archivo PDF. Intente nuevamente.')
+    mostrarAviso('Ocurrió un error al generar el archivo PDF. Intente nuevamente.')
   }
 }
 
@@ -714,7 +715,7 @@ const eliminarCv = async (cvId) => {
     await axios.delete(`/api/cv/eliminar/${cvId}`, { headers: getAuthHeaders() })
     await cargarCvs()
   } catch (err) {
-    alert('No se pudo eliminar el CV.')
+    mostrarAviso('No se pudo eliminar el CV.')
   }
 }
 </script>

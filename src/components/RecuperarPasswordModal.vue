@@ -266,7 +266,7 @@ const retrocederPaso = () => {
   }
 }
 
-// --- ACCIONES DEL PASO 3: Restablecer contraseña ---
+// --- ACCIONES DEL PASO 3: Actualizar clave de acceso ---
 const handleCambiarContrasena = async () => {
   errorPaso3.value = ''
 

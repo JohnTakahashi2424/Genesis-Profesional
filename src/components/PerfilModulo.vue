@@ -7,6 +7,7 @@ import axios from 'axios'
 import CvModulo from './CvModulo.vue'
 import { normalizarUrlFoto, descargarUrlSegura } from '../utils/url'
 import { construirPerfilInicial } from '../utils/perfil'
+import { mostrarAviso } from '../utils/avisos'
 
 const emit = defineEmits(['volver'])
 
@@ -32,7 +33,10 @@ const formatTexto = (val) => {
       const parsed = JSON.parse(val)
       if (Array.isArray(parsed)) return parsed.join('\n')
       if (typeof parsed === 'string') return parsed
-    } catch {
+    } catch (error) {
+      if (error instanceof SyntaxError) {
+        return val
+      }
       return val
     }
     return val
@@ -111,7 +115,7 @@ const descargarCv = () => {
   const url = cvRaw.value?.url_publica
   const nombre = cvRaw.value?.nombre_archivo || ''
   if (!url || !descargarUrlSegura(url, nombre, { normalizarStorage: true })) {
-    window.alert('Por favor, edite y guarde su CV para generar y descargar el archivo PDF.')
+    mostrarAviso('Por favor, edite y guarde su CV para generar y descargar el archivo PDF.')
   }
 }
 
