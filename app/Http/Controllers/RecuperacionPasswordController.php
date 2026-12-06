@@ -61,7 +61,7 @@ class RecuperacionPasswordController extends Controller
         $registroCodigo = CodigoRecuperacion::generarParaCorreo($correo);
 
         // 3. Enviar correo mediante SMTP
-        $envio = BrevoMailService::enviarCodigo($correo, $user->nombres, $registroCodigo->codigo);
+        $envio = BrevoMailService::enviarCodigoRecuperacion($correo, $user->nombres, $registroCodigo->codigo);
 
         // 4. Enmascarar el correo según maqueta de interfaz (ej. us***********)
         $partes = explode('@', $correo);

@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use Tests\TestCase;
 use Illuminate\Support\Facades\File;
+use Symfony\Component\Process\Process;
 
 class FileServingSecurityTest extends TestCase
 {
@@ -203,20 +204,100 @@ class FileServingSecurityTest extends TestCase
         );
     }
 
+    /**
+     * Intenta crear un enlace simbólico capturando explícitamente cualquier advertencia del sistema.
+     */
+    private function intentarCrearSymlink(string $target, string $link, ?string &$errorMessage = null): bool
+    {
+        if (!function_exists('symlink')) {
+            $errorMessage = 'La función symlink() no está disponible en este entorno.';
+            return false;
+        }
+
+        $errorMessage = null;
+        set_error_handler(static function (int $severity, string $message) use (&$errorMessage): bool {
+            if (($severity & error_reporting()) === 0) {
+                return false;
+            }
+            $errorMessage = $message;
+            return true;
+        });
+
+        try {
+            $created = symlink($target, $link);
+        } finally {
+            restore_error_handler();
+        }
+
+        return $created && (is_link($link) || file_exists($link));
+    }
+
+    /**
+     * Normaliza los separadores de ruta al formato nativo del sistema operativo.
+     */
+    private function normalizarSeparadoresRuta(string $path): string
+    {
+        return str_replace(['/', '\\'], DIRECTORY_SEPARATOR, $path);
+    }
+
+    /**
+     * Crea una junction NTFS en Windows (sin shell) o un enlace simbólico en otros sistemas.
+     */
+    private function crearEnlaceDirectorioTemporal(string $targetDir, string $junctionPath, ?string &$errorMessage = null): bool
+    {
+        $targetNativo = $this->normalizarSeparadoresRuta($targetDir);
+        $junctionNativa = $this->normalizarSeparadoresRuta($junctionPath);
+
+        if (PHP_OS_FAMILY === 'Windows') {
+            $process = new Process(['cmd.exe', '/c', 'mklink', '/J', $junctionNativa, $targetNativo]);
+            $process->run();
+            if (!$process->isSuccessful()) {
+                $errorMessage = trim($process->getErrorOutput() ?: $process->getOutput());
+                return false;
+            }
+            return is_dir($junctionNativa);
+        }
+
+        return $this->intentarCrearSymlink($targetNativo, $junctionNativa, $errorMessage) && is_link($junctionNativa);
+    }
+
+    /**
+     * Elimina de forma segura una junction NTFS o symlink sin borrar el directorio destino.
+     */
+    private function eliminarEnlaceDirectorioTemporal(string $junctionPath, string $targetLabel): void
+    {
+        $junctionNativa = $this->normalizarSeparadoresRuta($junctionPath);
+
+        if (PHP_OS_FAMILY === 'Windows') {
+            if (is_dir($junctionNativa)) {
+                $process = new Process(['cmd.exe', '/c', 'rmdir', $junctionNativa]);
+                $process->run();
+                $this->assertTrue(
+                    $process->isSuccessful(),
+                    "No se pudo eliminar la junction '{$junctionNativa}': " . trim($process->getErrorOutput() ?: $process->getOutput())
+                );
+            }
+        } elseif (is_link($junctionNativa)) {
+            $this->assertTrue(
+                unlink($junctionNativa),
+                "No se pudo desvincular el enlace '{$junctionNativa}'."
+            );
+        }
+
+        clearstatcache(true, $junctionNativa);
+        $stillExists = (PHP_OS_FAMILY === 'Windows') ? is_dir($junctionNativa) : is_link($junctionNativa);
+        if ($stillExists === true) {
+            $this->fail("No se pudo desvincular la junction o enlace '{$junctionNativa}'. {$targetLabel}");
+        }
+    }
+
     public function test_api_storage_rechaza_symlink_que_apunte_fuera_de_la_base(): void
     {
         $symlinkPath = storage_path('app/public/symlink_out.png');
 
         // Intentar crear enlace simbolico si el sistema de archivos local lo soporta
-        $symlinkCreated = false;
-        try {
-            if (function_exists('symlink')) {
-                @symlink($this->sentinelPath, $symlinkPath);
-                $symlinkCreated = file_exists($symlinkPath);
-            }
-        } catch (\Throwable $e) {
-            $symlinkCreated = false;
-        }
+        $symlinkError = null;
+        $symlinkCreated = $this->intentarCrearSymlink($this->sentinelPath, $symlinkPath, $symlinkError);
 
         if ($symlinkCreated) {
             try {
@@ -224,10 +305,16 @@ class FileServingSecurityTest extends TestCase
                 $this->assertEquals(404, $response->getStatusCode(), 'Un symlink dentro de la base apuntando fuera debe rechazarse con 404');
                 $this->assertFalse(str_contains($response->getContent(), $this->sentinelContent));
             } finally {
-                @unlink($symlinkPath);
+                if (is_link($symlinkPath) || file_exists($symlinkPath)) {
+                    $this->assertTrue(
+                        unlink($symlinkPath),
+                        "No se pudo eliminar el symlink temporal '{$symlinkPath}'."
+                    );
+                }
             }
         } else {
-            $this->markTestSkipped('Creacion de enlace simbolico no soportada en este entorno (Windows sin privilegios SeCreateSymbolicLinkPrivilege).');
+            $detalle = $symlinkError ? " Detalle: {$symlinkError}" : '';
+            $this->markTestSkipped("Creacion de enlace simbolico no soportada en este entorno (Windows sin privilegios SeCreateSymbolicLinkPrivilege).{$detalle}");
         }
     }
 
@@ -238,23 +325,15 @@ class FileServingSecurityTest extends TestCase
         $sentinelPng = $targetDir . DIRECTORY_SEPARATOR . 'secret.png';
         File::put($sentinelPng, 'SECRET_JUNCTION_PNG_DATA');
 
-        $linkCreated = false;
-        if (PHP_OS_FAMILY === 'Windows') {
-            $cmd = sprintf('cmd.exe /c mklink /J %s %s 2>&1', escapeshellarg($junctionPath), escapeshellarg($targetDir));
-            @exec($cmd, $output, $returnCode);
-            $linkCreated = ($returnCode === 0 && is_dir($junctionPath));
-        } else {
-            if (function_exists('symlink')) {
-                @symlink($targetDir, $junctionPath);
-                $linkCreated = is_link($junctionPath);
-            }
-        }
+        $linkError = null;
+        $linkCreated = $this->crearEnlaceDirectorioTemporal($targetDir, $junctionPath, $linkError);
 
         if (!$linkCreated) {
             if (File::exists($sentinelPng)) {
                 File::delete($sentinelPng);
             }
-            $this->markTestSkipped('No se pudo crear el enlace o junction de directorios en este entorno.');
+            $detalle = $linkError ? " Detalle: {$linkError}" : '';
+            $this->markTestSkipped("No se pudo crear el enlace o junction de directorios en este entorno.{$detalle}");
         }
 
         try {
@@ -266,21 +345,7 @@ class FileServingSecurityTest extends TestCase
             $this->assertEquals(404, $response->getStatusCode(), 'La ruta debe responder 404 ante archivos accedidos vía junction fuera de la base');
         } finally {
             // La junction o enlace se elimina SIEMPRE primero y NUNCA con borrado recursivo
-            if (PHP_OS_FAMILY === 'Windows') {
-                if (is_dir($junctionPath)) {
-                    @exec(sprintf('cmd.exe /c rmdir %s', escapeshellarg($junctionPath)));
-                }
-            } else {
-                if (is_link($junctionPath)) {
-                    @unlink($junctionPath);
-                }
-            }
-
-            clearstatcache(true, $junctionPath);
-            $stillExists = (PHP_OS_FAMILY === 'Windows') ? is_dir($junctionPath) : is_link($junctionPath);
-            if ($stillExists) {
-                $this->fail("No se pudo desvincular la junction o enlace '{$junctionPath}'. Abortando limpieza de seguridad.");
-            }
+            $this->eliminarEnlaceDirectorioTemporal($junctionPath, 'Abortando limpieza de seguridad.');
 
             if (File::exists($sentinelPng)) {
                 File::delete($sentinelPng);
@@ -300,23 +365,15 @@ class FileServingSecurityTest extends TestCase
 
         $junctionPath = storage_path('app/public/junc_sibling');
 
-        $linkCreated = false;
-        if (PHP_OS_FAMILY === 'Windows') {
-            $cmd = sprintf('cmd.exe /c mklink /J %s %s 2>&1', escapeshellarg($junctionPath), escapeshellarg($siblingDir));
-            @exec($cmd, $output, $returnCode);
-            $linkCreated = ($returnCode === 0 && is_dir($junctionPath));
-        } else {
-            if (function_exists('symlink')) {
-                @symlink($siblingDir, $junctionPath);
-                $linkCreated = is_link($junctionPath);
-            }
-        }
+        $linkError = null;
+        $linkCreated = $this->crearEnlaceDirectorioTemporal($siblingDir, $junctionPath, $linkError);
 
         if (!$linkCreated) {
             if (File::exists($siblingDir)) {
                 File::deleteDirectory($siblingDir);
             }
-            $this->markTestSkipped('No se pudo crear el enlace o junction de directorios hacia carpeta hermana en este entorno.');
+            $detalle = $linkError ? " Detalle: {$linkError}" : '';
+            $this->markTestSkipped("No se pudo crear el enlace o junction de directorios hacia carpeta hermana en este entorno.{$detalle}");
         }
 
         try {
@@ -327,21 +384,10 @@ class FileServingSecurityTest extends TestCase
             );
         } finally {
             // La junction se elimina SIEMPRE antes de tocar public_secret, y nunca con borrado recursivo
-            if (PHP_OS_FAMILY === 'Windows') {
-                if (is_dir($junctionPath)) {
-                    @exec(sprintf('cmd.exe /c rmdir %s', escapeshellarg($junctionPath)));
-                }
-            } else {
-                if (is_link($junctionPath)) {
-                    @unlink($junctionPath);
-                }
-            }
-
-            clearstatcache(true, $junctionPath);
-            $stillExists = (PHP_OS_FAMILY === 'Windows') ? is_dir($junctionPath) : is_link($junctionPath);
-            if ($stillExists) {
-                $this->fail("No se pudo desvincular la junction o enlace '{$junctionPath}'. NO se eliminará public_secret para evitar borrado involuntario de datos vinculados.");
-            }
+            $this->eliminarEnlaceDirectorioTemporal(
+                $junctionPath,
+                'NO se eliminará public_secret para evitar borrado involuntario de datos vinculados.'
+            );
 
             if (File::exists($siblingDir)) {
                 File::deleteDirectory($siblingDir);

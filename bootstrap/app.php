@@ -1,7 +1,7 @@
 <?php
 
 use Illuminate\Foundation\Application;
-use Illuminate\Foundation\Configuration\Middleware;
+use App\Http\Middleware\ConfiguracionMiddleware;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -10,12 +10,5 @@ return Application::configure(basePath: dirname(__DIR__))
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
     )
-    ->withMiddleware(function (Middleware $middleware): void {
-        $middleware->validateCsrfTokens(except: [
-            'api/*',
-        ]);
-        $middleware->alias([
-            'jwt.auth' => \App\Http\Middleware\JwtMiddleware::class,
-        ]);
-    })
+    ->withMiddleware(new ConfiguracionMiddleware())
     ->withExceptions()->create();

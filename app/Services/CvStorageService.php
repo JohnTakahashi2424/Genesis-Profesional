@@ -133,7 +133,7 @@ class CvStorageService
                 $user->save();
             }
         } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::warning("No se pudo sincronizar avatar de usuario en CvStorageService", [
+            \Illuminate\Support\Facades\Log::warning('No se pudo sincronizar avatar de usuario en CvStorageService', [
                 'user_id' => $usuarioId,
                 'error' => $e->getMessage()
             ]);

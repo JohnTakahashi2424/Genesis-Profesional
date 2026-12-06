@@ -84,7 +84,7 @@ class PasantiaController extends Controller
                 $tieneCv = CurriculumVitae::where('usuario_id', $user->id)->exists();
             }
         } catch (\Throwable $e) { 
-            Log::error("Error consultando estado de CV en PasantiaController", ['user_id' => $user->id, 'error' => $e->getMessage()]); 
+            Log::error('Error consultando estado de CV en PasantiaController', ['user_id' => $user->id, 'error' => $e->getMessage()]); 
         }
 
         // 2. Evaluar cantidad de reportes mensuales del usuario
@@ -94,7 +94,7 @@ class PasantiaController extends Controller
                 $cantReportes = Reporte::where('user_id', $user->id)->count();
             }
         } catch (\Throwable $e) { 
-            Log::error("Error consultando reportes en PasantiaController", ['user_id' => $user->id, 'error' => $e->getMessage()]); 
+            Log::error('Error consultando reportes en PasantiaController', ['user_id' => $user->id, 'error' => $e->getMessage()]); 
         }
 
         // 3. Evaluar si ya tiene informe final registrado
@@ -104,7 +104,7 @@ class PasantiaController extends Controller
                 $tieneInformeFinal = InformeFinal::where('user_id', $user->id)->exists();
             }
         } catch (\Throwable $e) { 
-            Log::error("Error consultando informe final en PasantiaController", ['user_id' => $user->id, 'error' => $e->getMessage()]); 
+            Log::error('Error consultando informe final en PasantiaController', ['user_id' => $user->id, 'error' => $e->getMessage()]); 
         }
 
         // 4. Lógica de coherencia de las 4 fases de pasantía:

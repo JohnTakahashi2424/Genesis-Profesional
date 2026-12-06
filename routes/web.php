@@ -1,7 +1,7 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
-use App\Support\SafeFileResolver;
+use App\Http\Controllers\ServirArchivosController;
 
 // Rutas de diagnóstico exclusivas para entorno local
 if (app()->isLocal()) {
@@ -64,14 +64,12 @@ Route::get('/', function () {
 });
 
 // Ruta para servir assets compilados con proteccion contra Path Traversal
-Route::get('/assets/{file}', function ($file) {
-    return SafeFileResolver::serveAsset($file);
-})->where('file', '[A-Za-z0-9._\-]+');
+Route::get('/assets/{file}', [ServirArchivosController::class, 'asset'])
+    ->where('file', '[A-Za-z0-9._\-]+');
 
 // Ruta de respaldo (Fallback) para servir archivos de almacenamiento publico con aislamiento estricto
-Route::get('/storage/{path}', function ($path) {
-    return SafeFileResolver::serveStorage($path);
-})->where('path', '[A-Za-z0-9._\-/]+');
+Route::get('/storage/{path}', [ServirArchivosController::class, 'storage'])
+    ->where('path', '[A-Za-z0-9._\-/]+');
 
 // Rutas SPA para landing, modales y paneles del sistema (pasante, estudiante, etc.)
 $spaHandler = function () {

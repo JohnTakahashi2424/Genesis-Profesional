@@ -305,7 +305,7 @@ class ReporteController extends Controller
         if (!empty($reporte->evidencias) && is_array($reporte->evidencias)) {
             foreach ($reporte->evidencias as $url) {
                 if (is_string($url) && str_contains($url, '/reportes/evidencias/')) {
-                    $path = str_replace('/api/storage/', '', $url);
+                    $path = $this->rutaRelativaDeAlmacenamiento($url);
                     Storage::disk('public')->delete($path);
                 }
             }
@@ -739,5 +739,13 @@ class ReporteController extends Controller
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::warning('No se pudo registrar historial o notificación de actualización de reporte: ' . $e->getMessage());
         }
+    }
+
+    /**
+     * Extrae la ruta relativa en disco a partir de una URL pública de almacenamiento.
+     */
+    private function rutaRelativaDeAlmacenamiento(string $url): string
+    {
+        return str_replace('/api/storage/', '', $url);
     }
 }

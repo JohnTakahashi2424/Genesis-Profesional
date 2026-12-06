@@ -34,7 +34,7 @@ abstract class Controller
     protected function obtenerUsuarioIdJwt(Request $request): ?int
     {
         $jwtUser = $this->obtenerUsuarioJwt($request);
-        if (!$jwtUser) {
+        if ($jwtUser === null) {
             return null;
         }
 
@@ -48,7 +48,7 @@ abstract class Controller
     protected function obtenerRolUsuarioJwt(Request $request): string
     {
         $jwtUser = $this->obtenerUsuarioJwt($request);
-        if (!$jwtUser) {
+        if ($jwtUser === null) {
             return '';
         }
 
