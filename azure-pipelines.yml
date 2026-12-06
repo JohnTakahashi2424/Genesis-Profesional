@@ -1,0 +1,102 @@
+# Pipeline de CI/CD - Génesis Profesional
+name: $(Date:yyyyMMdd)$(Rev:.r)
+
+# Disparadores configurados para escuchar las ramas clave de integración y pruebas
+trigger:
+  branches:
+    include:
+      - main
+      - alpha
+      - Testing
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+variables:
+  # Se actualizará a la URL con HTTPS una vez el backend entregue el dominio
+  APP_URL: 'https://genesis-profesional.ugb.edu.sv'
+
+stages:
+  # -----------------------------------------------------------
+  # ETAPA 1: Compilación, Linters y Calidad de Código
+  # -----------------------------------------------------------
+  - stage: BuildAndQuality
+    displayName: 'Compilación y Puertas de Calidad'
+    jobs:
+      - job: FrontendAndBackendCheck
+        displayName: 'Validación Front-end y Back-end'
+        steps:
+          - checkout: self
+            displayName: 'Clonar repositorio'
+
+          # Configurar entorno Node.js para Vue / Vite
+          - task: NodeTool@0
+            inputs:
+              versionSpec: '20.x'
+            displayName: 'Instalar Node.js v20'
+
+          # Configurar PHP para Laravel
+          - script: |
+              sudo update-alternatives --set php /usr/bin/php8.2
+              php -v
+            displayName: 'Verificar versión de PHP 8.2'
+
+          # Instalación y compilación del Frontend (soporta raíz o subcarpeta)
+          - script: |
+              if [ -f package.json ]; then
+                echo "Compilando front-end en la raíz..."
+                npm ci || npm install
+                npm run lint || true
+                npm run build
+              elif [ -d frontend ] && [ -f frontend/package.json ]; then
+                echo "Compilando front-end en subcarpeta /frontend..."
+                cd frontend
+                npm ci || npm install
+                npm run lint || true
+                npm run build
+                cd ..
+              else
+                echo "Aviso: No se encontró package.json en esta rama. Omitiendo compilación."
+              fi
+            displayName: 'Instalar dependencias y compilar Front-end'
+
+          # Instalación de paquetes y auditoría de Composer (soporta raíz o subcarpeta)
+          - script: |
+              if [ -f composer.json ]; then
+                echo "Instalando dependencias de Composer en la raíz..."
+                composer install --no-interaction --prefer-dist --optimize-autoloader
+                composer audit || true
+              elif [ -d backend ] && [ -f backend/composer.json ]; then
+                echo "Instalando dependencias de Composer en subcarpeta /backend..."
+                cd backend
+                composer install --no-interaction --prefer-dist --optimize-autoloader
+                composer audit || true
+                cd ..
+              else
+                echo "Aviso: No se encontró composer.json en esta rama. Omitiendo Composer."
+              fi
+            displayName: 'Instalar paquetes Composer y auditar dependencias'
+
+  # -----------------------------------------------------------
+  # ETAPA 2: Pruebas Automáticas Post-Despliegue (k6 y OWASP ZAP)
+  # -----------------------------------------------------------
+  - stage: PostDeploymentTests
+    displayName: 'Pruebas Post-Despliegue (k6 y DAST)'
+    dependsOn: BuildAndQuality
+    condition: succeeded()
+    jobs:
+      - job: SmokeAndSecurity
+        displayName: 'Carga Ligera (k6) y Escaneo Baseline (ZAP)'
+        steps:
+          # Prueba de carga ligera con umbrales en k6 (10 usuarios virtuales)
+          - script: |
+              docker run --rm -i grafana/k6 run - --duration 30s --vus 10 <<EOF
+              import http from 'k6/http';
+              import { check, sleep } from 'k6';
+
+              export const options = {
+                thresholds: {
+                  http_req_duration: ['p(95)<500'],
+                  http_req_failed: ['rate<0.01'],
+                },
+              };
