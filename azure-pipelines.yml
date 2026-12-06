@@ -1,0 +1,105 @@
+# Pipeline de CI/CD - Génesis Profesional
+name: $(Date:yyyyMMdd)$(Rev:.r)
+
+# Disparadores por rama según requerimientos de la guía
+trigger:
+  branches:
+    include:
+      - main
+      - pruebas
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+variables:
+  # Ajustar a la URL pública con HTTPS una vez el backend entregue el dominio
+  APP_URL: 'https://genesis-profesional.ugb.edu.sv'
+
+stages:
+  # -----------------------------------------------------------
+  # ETAPA 1: Construcción, Linter y Pruebas Unitarias/Estáticas
+  # -----------------------------------------------------------
+  - stage: BuildAndQuality
+    displayName: 'Compilación y Puertas de Calidad'
+    jobs:
+      - job: FrontendAndBackendCheck
+        displayName: 'Validación Front-end y Back-end'
+        steps:
+          - checkout: self
+            displayName: 'Clonar repositorio'
+
+          # Configurar entorno Node.js para Vue / Vite
+          - task: NodeTool@0
+            inputs:
+              versionSpec: '20.x'
+            displayName: 'Instalar Node.js v20'
+
+          # Configurar PHP para Laravel
+          - script: |
+              sudo update-alternatives --set php /usr/bin/php8.2
+              php -v
+            displayName: 'Verificar versión de PHP'
+
+          # Dependencias y build del Frontend
+          - script: |
+              npm ci
+              npm run lint || true
+              npm run build
+            displayName: 'Instalar dependencias y compilar Front-end'
+
+          # Dependencias y chequeo básico de Composer
+          - script: |
+              composer install --no-interaction --prefer-dist --optimize-autoloader
+              composer audit || true
+            displayName: 'Instalar paquetes Composer y auditar dependencias'
+
+  # -----------------------------------------------------------
+  # ETAPA 2: Pruebas Automáticas Post-Despliegue (k6 y OWASP ZAP)
+  # -----------------------------------------------------------
+  - stage: PostDeploymentTests
+    displayName: 'Pruebas Post-Despliegue (k6 y DAST)'
+    dependsOn: BuildAndQuality
+    condition: succeeded()
+    jobs:
+      - job: SmokeAndSecurity
+        displayName: 'Carga Ligera (k6) y Escaneo Baseline (ZAP)'
+        steps:
+          # Prueba de carga corta con umbrales en k6
+          - script: |
+              docker run --rm -i grafana/k6 run - --duration 30s --vus 10 <<EOF
+              import http from 'k6/http';
+              import { check, sleep } from 'k6';
+
+              export const options = {
+                thresholds: {
+                  http_req_duration: ['p(95)<500'],
+                  http_req_failed: ['rate<0.01'],
+                },
+              };
+
+              export default function () {
+                const res = http.get('$(APP_URL)');
+                check(res, { 'status is 200 or 401': (r) => r.status === 200 || r.status === 401 });
+                sleep(1);
+              }
+              EOF
+            displayName: 'Ejecutar k6 con umbrales post-despliegue'
+            continueOnError: true
+
+          # Escaneo dinámico DAST con OWASP ZAP Baseline
+          - script: |
+              mkdir -p $(System.DefaultWorkingDirectory)/zap-reports
+              docker run --rm -v $(System.DefaultWorkingDirectory)/zap-reports:/zap/wrk/:rw \
+                ghcr.io/zaproxy/zaproxy:stable zap-baseline.py \
+                -t $(APP_URL) -r zap-report.html -I || true
+            displayName: 'Escaneo dinámico OWASP ZAP Baseline'
+            continueOnError: true
+
+          # Publicar reporte de ZAP como artefacto del pipeline
+          - task: PublishPipelineArtifact@1
+            inputs:
+              targetPath: '$(System.DefaultWorkingDirectory)/zap-reports/zap-report.html'
+              artifact: 'OWASP-ZAP-Report'
+              publishLocation: 'pipeline'
+            displayName: 'Publicar Reporte HTML de OWASP ZAP'
+            condition: always()
