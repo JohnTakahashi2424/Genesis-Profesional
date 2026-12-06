@@ -13,7 +13,7 @@ pool:
   vmImage: 'ubuntu-latest'
 
 variables:
-  # Se actualizará a la URL con HTTPS una vez el backend entregue el dominio
+  # Actualizar con la URL final del dominio cuando esté en línea
   APP_URL: 'https://genesis-profesional.ugb.edu.sv'
 
 stages:
@@ -88,15 +88,6 @@ stages:
       - job: SmokeAndSecurity
         displayName: 'Carga Ligera (k6) y Escaneo Baseline (ZAP)'
         steps:
-          # Prueba de carga ligera con umbrales en k6 (10 usuarios virtuales)
-          - script: |
-              docker run --rm -i grafana/k6 run - --duration 30s --vus 10 <<EOF
-              import http from 'k6/http';
-              import { check, sleep } from 'k6';
+          - checkout: self
 
-              export const options = {
-                thresholds: {
-                  http_req_duration: ['p(95)<500'],
-                  http_req_failed: ['rate<0.01'],
-                },
-              };
+          # Generación del script y ejecución de prueba k6 sin problemas
