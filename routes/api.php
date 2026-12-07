@@ -10,7 +10,7 @@ use App\Http\Controllers\HistorialProgresoController;
 use App\Http\Controllers\NotificacionController;
 use App\Http\Controllers\InformeFinalController;
 use App\Http\Controllers\PortafolioController;
-use App\Support\SafeFileResolver;
+use App\Http\Controllers\ServirArchivosController;
 
 /*
 |--------------------------------------------------------------------------
@@ -44,9 +44,6 @@ Route::prefix('auth')->group(function () {
     // Recuperación de contraseña: cambio seguro de contraseña
     Route::post('/recuperar', [RecuperacionPasswordController::class, 'recuperar'])->name('api.auth.recuperar');
 });
-
-// Conteo rápido de notificaciones no leídas (soporta JWT o query params)
-Route::get('/notificaciones/contador', [NotificacionController::class, 'contador'])->name('api.notificaciones.contador');
 
 // Rutas protegidas mediante autenticación JWT
 Route::middleware('jwt.auth')->group(function () {
@@ -115,9 +112,8 @@ Route::middleware('jwt.auth')->group(function () {
 });
 
 // Serving storage files cleanly via API with strict path traversal, extension and directory isolation
-Route::get('/storage/{path}', function ($path) {
-    return SafeFileResolver::serveStorage($path);
-})->where('path', '[A-Za-z0-9._\-/]+');
+Route::get('/storage/{path}', [ServirArchivosController::class, 'storage'])
+    ->where('path', '[A-Za-z0-9._\-/]+');
 
 // Healthcheck endpoint para Render y monitoreo
 Route::get('/health', function () {

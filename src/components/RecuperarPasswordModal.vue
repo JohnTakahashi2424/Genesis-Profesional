@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, watch, onUnmounted, nextTick } from 'vue'
 import authService from '../services/authService'
+import { esCorreoSintaxisValida, formatearTiempoSegundos } from '../utils/authForms'
 import { PasswordStrengthMeter } from './common'
 
 const emit = defineEmits(['close', 'volver-login'])
@@ -29,8 +30,7 @@ watch(correo, (nuevoCorreo) => {
     return
   }
 
-  const regexEmail = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/
-  if (correoLimpio.length > 254 || !regexEmail.test(correoLimpio)) {
+  if (!esCorreoSintaxisValida(correoLimpio)) {
     errorPaso1.value = 'El formato del correo institucional es inválido.'
     return
   }
@@ -79,9 +79,7 @@ const iniciarTemporizador = (segundos = 90) => {
 
 // Formatear segundos a M:SS (ej. 90 -> 1:30)
 const formatearTiempo = (totalSegundos) => {
-  const minutos = Math.floor(totalSegundos / 60)
-  const segundos = totalSegundos % 60
-  return `${minutos}:${segundos < 10 ? '0' : ''}${segundos}`
+  return formatearTiempoSegundos(totalSegundos)
 }
 
 // Comprobación si los 6 dígitos están completos
@@ -123,8 +121,7 @@ const handleEnviarCodigo = async () => {
     return
   }
 
-  const regexEmail = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/
-  if (correoLimpio.length > 254 || !regexEmail.test(correoLimpio)) {
+  if (!esCorreoSintaxisValida(correoLimpio)) {
     errorPaso1.value = 'El formato del correo institucional es inválido.'
     return
   }
@@ -194,7 +191,7 @@ const handlePasteCodigo = (evento) => {
 
   const ultimoIndex = Math.min(numeros.length, 5)
   nextTick(() => {
-    const inputFocus = document.getElementById(`digito-${ultimoIndex}`)
+    const inputFocus = document.getElementById('digito-' + ultimoIndex)
     if (inputFocus) inputFocus.focus()
   })
 }
@@ -269,7 +266,7 @@ const retrocederPaso = () => {
   }
 }
 
-// --- ACCIONES DEL PASO 3: Restablecer contraseña ---
+// --- ACCIONES DEL PASO 3: Actualizar clave de acceso ---
 const handleCambiarContrasena = async () => {
   errorPaso3.value = ''
 

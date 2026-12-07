@@ -19,21 +19,58 @@ class PasantiaController extends Controller
      */
     public function obtenerEstado(Request $request)
     {
-        $userId = $request->query('user_id') ?? $request->user()?->id;
+        $authUserId = $this->obtenerUsuarioIdJwt($request);
+        if ($authUserId === null) {
+            return $this->respuestaNoAutenticado('Usuario no autenticado.');
+        }
+
+        $requestedUserId = $request->query('user_id');
         $correo = $request->query('correo') ?? $request->query('user_email') ?? $request->query('email');
 
+        $targetUserId = $authUserId;
         $user = null;
-        if ($userId) {
-            $user = User::find($userId);
-        }
-        if (!$user && $correo) {
-            $c = strtolower(trim($correo));
-            $user = User::whereRaw('LOWER(correo_institucional) = ?', [$c])
-                ->orWhereRaw('LOWER(email) = ?', [$c])
-                ->first();
+
+        if ($requestedUserId !== null && $requestedUserId !== '' && (int) $requestedUserId > 0) {
+            $targetUserId = (int) $requestedUserId;
+        } elseif ($correo !== null && trim((string) $correo) !== '') {
+            $c = strtolower(trim((string) $correo));
+            $user = User::whereRaw('LOWER(correo_institucional) = ?', [$c])->first();
+
+            if ($user === null) {
+                if (!$this->esUsuarioPrivilegiado($request)) {
+                    return $this->respuestaNoAutorizado('No tienes permiso para consultar el estado de otro usuario.');
+                }
+
+                return response()->json([
+                    'status' => 'error',
+                    'mensaje' => 'Usuario no encontrado.'
+                ], 404);
+            }
+
+            $targetUserId = (int) $user->id;
         }
 
-        if (!$user) {
+        if (!$this->puedeAccederARecurso($request, $targetUserId)) {
+            return $this->respuestaNoAutorizado('No tienes permiso para consultar el estado de otro usuario.');
+        }
+
+        // Si un usuario sin privilegios envió su propio user_id junto con un correo ajeno, bloquear también
+        if ($correo !== null && trim((string) $correo) !== '' && !$this->esUsuarioPrivilegiado($request)) {
+            $c = strtolower(trim((string) $correo));
+            $user = $user ?? User::find($targetUserId);
+            if ($user !== null) {
+                $correoPropio = $user->correo_institucional
+                    ? strtolower(trim((string) $user->correo_institucional))
+                    : null;
+                if ($correoPropio !== $c) {
+                    return $this->respuestaNoAutorizado('No tienes permiso para consultar el estado de otro usuario.');
+                }
+            }
+        }
+
+        $user = $user ?? User::find($targetUserId);
+
+        if ($user === null) {
             return response()->json([
                 'status' => 'error',
                 'mensaje' => 'Usuario no encontrado.'
@@ -47,7 +84,7 @@ class PasantiaController extends Controller
                 $tieneCv = CurriculumVitae::where('usuario_id', $user->id)->exists();
             }
         } catch (\Throwable $e) { 
-            Log::error("Error consultando estado de CV en PasantiaController", ['user_id' => $user->id, 'error' => $e->getMessage()]); 
+            Log::error('Error consultando estado de CV en PasantiaController', ['user_id' => $user->id, 'error' => $e->getMessage()]); 
         }
 
         // 2. Evaluar cantidad de reportes mensuales del usuario
@@ -57,7 +94,7 @@ class PasantiaController extends Controller
                 $cantReportes = Reporte::where('user_id', $user->id)->count();
             }
         } catch (\Throwable $e) { 
-            Log::error("Error consultando reportes en PasantiaController", ['user_id' => $user->id, 'error' => $e->getMessage()]); 
+            Log::error('Error consultando reportes en PasantiaController', ['user_id' => $user->id, 'error' => $e->getMessage()]); 
         }
 
         // 3. Evaluar si ya tiene informe final registrado
@@ -67,7 +104,7 @@ class PasantiaController extends Controller
                 $tieneInformeFinal = InformeFinal::where('user_id', $user->id)->exists();
             }
         } catch (\Throwable $e) { 
-            Log::error("Error consultando informe final en PasantiaController", ['user_id' => $user->id, 'error' => $e->getMessage()]); 
+            Log::error('Error consultando informe final en PasantiaController', ['user_id' => $user->id, 'error' => $e->getMessage()]); 
         }
 
         // 4. Lógica de coherencia de las 4 fases de pasantía:
@@ -101,7 +138,7 @@ class PasantiaController extends Controller
         // Buscar o crear registro de pasante
         $pasante = Pasante::with(['user', 'estudiante', 'supervisor'])->where('user_id', $user->id)->first();
 
-        if (!$pasante) {
+        if ($pasante === null) {
             $estudiante = $user->estudiante;
             $pasante = Pasante::create([
                 'user_id' => $user->id,
@@ -208,20 +245,22 @@ class PasantiaController extends Controller
         ];
 
         foreach ($fases as $cfg) {
-            if ($cfg['completado']) {
+            if ($cfg['completado'] === true) {
                 $existe = Notificacion::where('user_id', $userId)
                     ->where('titulo', $cfg['titulo'])
                     ->exists();
 
-                if (!$existe) {
+                if ($existe === false) {
                     Notificacion::crearNotificacion(
-                        userId: $userId,
-                        titulo: $cfg['titulo'],
-                        mensaje: $cfg['mensaje'],
-                        tipo: 'sistema',
-                        origenTipo: 'sistema',
-                        remitenteNombre: 'Notificaciones',
-                        enlace: $cfg['enlace']
+                        $userId,
+                        $cfg['titulo'],
+                        $cfg['mensaje'],
+                        [
+                            'tipo' => 'sistema',
+                            'origen_tipo' => 'sistema',
+                            'remitente_nombre' => 'Notificaciones',
+                            'enlace' => $cfg['enlace'],
+                        ]
                     );
                 }
             }

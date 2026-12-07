@@ -18,7 +18,7 @@ class JwtMiddleware
     {
         $token = $request->bearerToken();
 
-        if (!$token) {
+        if (empty($token)) {
             return response()->json([
                 'status' => 'error',
                 'mensaje' => 'Token de sesión no proporcionado. Por favor, inicie sesión.'
@@ -34,7 +34,7 @@ class JwtMiddleware
 
         $payload = JwtService::validarToken($token);
 
-        if (!$payload) {
+        if ($payload === null) {
             return response()->json([
                 'status' => 'error',
                 'mensaje' => 'Token de sesión inválido o ha expirado. Por favor, inicie sesión nuevamente.'

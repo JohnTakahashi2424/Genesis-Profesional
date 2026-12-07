@@ -8,6 +8,8 @@ import DOMPurify from 'dompurify'
 import { logger } from '../utils/logger'
 import html2canvas from 'html2canvas'
 import { subirImagenBase64 } from '../services/firebase'
+import { normalizarUrlFoto, sanitizarUrlSegura, abrirUrlSegura } from '../utils/url'
+import { mostrarAviso } from '../utils/avisos'
 
 const props = defineProps({
   cvInicial: {
@@ -47,21 +49,6 @@ const formatTexto = (val) => {
   }
   if (Array.isArray(val)) return val.join('\n')
   return String(val)
-}
-
-const normalizarUrlFoto = (url) => {
-  if (!url) return ''
-  // Si es un archivo legacy en disco efímero de Render (que no existe físicamente), evitar la petición para prevenir 404
-  if (typeof url === 'string' && /cv_fotos\/\d+\/foto_/i.test(url)) {
-    return ''
-  }
-  if (url.startsWith('data:') || url.startsWith('http://') || url.startsWith('https://')) return url
-  if (url.startsWith('/api/storage/')) return url
-  if (url.startsWith('api/storage/')) return '/' + url
-  if (url.startsWith('/storage/')) return '/api' + url
-  if (url.startsWith('storage/')) return '/api/' + url
-  if (url.startsWith('/')) return url
-  return '/api/storage/' + url
 }
 
 const handleImgError = () => {
@@ -219,7 +206,7 @@ const handleSubirFoto = (evento) => {
   const archivo = evento.target.files[0]
   if (!archivo) return
   if (!archivo.type.startsWith('image/')) {
-    alert('Por favor seleccione una imagen válida.')
+    mostrarAviso('Por favor seleccione una imagen válida.')
     return
   }
   const reader = new FileReader()
@@ -376,7 +363,7 @@ const buildCvHtml = () => {
   const data = formCv.value
   const color = data.diseno.color || '#010C67'
   const fuente = data.diseno.fuente || 'Montserrat'
-  const fotoUrl = (!imgErrorWizard.value && data.perfil.fotoUrl) ? data.perfil.fotoUrl : ''
+  const fotoUrl = (!imgErrorWizard.value && data.perfil.fotoUrl) ? normalizarUrlFoto(data.perfil.fotoUrl) : ''
 
   const fotoHtml = fotoUrl
     ? `<img src="${fotoUrl}" style="width:100%;height:100%;object-fit:cover;border-radius:50%;" crossorigin="anonymous" />`
@@ -494,7 +481,7 @@ const generarPdfDoc = async () => {
       background: '#fff',
       zIndex: '-1'
     })
-    const cleanString = DOMPurify.sanitize(buildCvHtml())
+    const cleanString = DOMPurify.sanitize(buildCvHtml(), { USE_PROFILES: { html: true } })
     const parser = new DOMParser()
     const parsedDoc = parser.parseFromString(cleanString, 'text/html')
     if (parsedDoc.body.firstElementChild) {
@@ -542,7 +529,7 @@ const descargarPdfDirecto = async () => {
     doc.save(nombre)
   } catch (err) {
     logger.error('Error al descargar PDF:', err)
-    alert('Ocurrió un error al generar el archivo PDF. Intente nuevamente.')
+    mostrarAviso('Ocurrió un error al generar el archivo PDF. Intente nuevamente.')
   }
 }
 
@@ -560,78 +547,84 @@ const imprimirCvDirecto = async () => {
   iframe.style.border = '0'
   document.body.appendChild(iframe)
 
-  const headStyles = Array.from(document.querySelectorAll('link[rel="stylesheet"], style'))
-    .map(el => el.outerHTML)
-    .join('\n')
-
-  const doc = iframe.contentWindow.document
-  doc.open()
-  doc.write(`
-    <!DOCTYPE html>
-    <html>
-    <head>
-      <meta charset="utf-8">
-      <title>&zwnj;</title>
-      ${headStyles}
-      <style>
-        @page {
-          size: A4 portrait;
-          margin: 0;
-        }
-        * {
-          box-sizing: border-box;
-          margin: 0;
-          padding: 0;
-        }
-        html, body {
-          margin: 0 !important;
-          padding: 0 !important;
-          background: #ffffff !important;
-          width: 210mm !important;
-          height: 297mm !important;
-          max-height: 297mm !important;
-          overflow: hidden !important;
-          -webkit-print-color-adjust: exact !important;
-          print-color-adjust: exact !important;
-        }
-        .print-page-wrapper {
-          padding: 10mm !important;
-          width: 210mm !important;
-          height: 297mm !important;
-          max-height: 297mm !important;
-          box-sizing: border-box !important;
-          background: #ffffff !important;
-          overflow: hidden !important;
-          page-break-after: avoid !important;
-          page-break-inside: avoid !important;
-          break-inside: avoid !important;
-        }
-        .cv-card-print {
-          width: 100% !important;
-          max-height: 277mm !important;
-          background: #ffffff !important;
-          border: 1px solid #d1d5db !important;
-          border-radius: 8px !important;
-          overflow: hidden !important;
-          box-shadow: none !important;
-          page-break-inside: avoid !important;
-          break-inside: avoid !important;
-        }
-      </style>
-    </head>
-    <body>
-      <div class="print-page-wrapper">
-        <div class="cv-card-print"></div>
-      </div>
-    </body>
-    </html>
-  `)
-  doc.close()
-
-  const printTarget = doc.querySelector('.cv-card-print')
-  if (printTarget && previewEl) {
-    printTarget.appendChild(previewEl.cloneNode(true))
+  const doc = iframe.contentDocument || iframe.contentWindow.document
+  let head = doc.head
+  let body = doc.body
+  if (!head) {
+    head = doc.createElement('head')
+    doc.documentElement.appendChild(head)
   }
+  if (!body) {
+    body = doc.createElement('body')
+    doc.documentElement.appendChild(body)
+  }
+
+  const meta = doc.createElement('meta')
+  meta.setAttribute('charset', 'utf-8')
+  const title = doc.createElement('title')
+  title.textContent = '\u200c'
+  head.replaceChildren(meta, title)
+
+  // Clonar hojas de estilo de la aplicación mediante API DOM (sin doc.write ni outerHTML)
+  document.querySelectorAll('link[rel="stylesheet"], style').forEach((el) => {
+    head.appendChild(doc.importNode(el, true))
+  })
+
+  const printStyle = doc.createElement('style')
+  printStyle.textContent = `
+    @page {
+      size: A4 portrait;
+      margin: 0;
+    }
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    html, body {
+      margin: 0 !important;
+      padding: 0 !important;
+      background: #ffffff !important;
+      width: 210mm !important;
+      height: 297mm !important;
+      max-height: 297mm !important;
+      overflow: hidden !important;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+    .print-page-wrapper {
+      padding: 10mm !important;
+      width: 210mm !important;
+      height: 297mm !important;
+      max-height: 297mm !important;
+      box-sizing: border-box !important;
+      background: #ffffff !important;
+      overflow: hidden !important;
+      page-break-after: avoid !important;
+      page-break-inside: avoid !important;
+      break-inside: avoid !important;
+    }
+    .cv-card-print {
+      width: 100% !important;
+      max-height: 277mm !important;
+      background: #ffffff !important;
+      border: 1px solid #d1d5db !important;
+      border-radius: 8px !important;
+      overflow: hidden !important;
+      box-shadow: none !important;
+      page-break-inside: avoid !important;
+      break-inside: avoid !important;
+    }
+  `
+  head.appendChild(printStyle)
+
+  const wrapper = doc.createElement('div')
+  wrapper.className = 'print-page-wrapper'
+  const printTarget = doc.createElement('div')
+  printTarget.className = 'cv-card-print'
+  printTarget.appendChild(doc.importNode(previewEl, true))
+  wrapper.appendChild(printTarget)
+  body.replaceChildren(wrapper)
 
   // Esperar a que las imágenes en el iframe carguen
   const imgs = Array.from(doc.querySelectorAll('img'))
@@ -722,7 +715,7 @@ const eliminarCv = async (cvId) => {
     await axios.delete(`/api/cv/eliminar/${cvId}`, { headers: getAuthHeaders() })
     await cargarCvs()
   } catch (err) {
-    alert('No se pudo eliminar el CV.')
+    mostrarAviso('No se pudo eliminar el CV.')
   }
 }
 </script>
@@ -802,17 +795,17 @@ const eliminarCv = async (cvId) => {
         </div>
 
         <div class="mt-5 pt-3 border-t border-gray-100 flex items-center justify-between gap-2">
-          <a
-            v-if="cv.url_publica"
-            :href="normalizarUrlFoto(cv.url_publica)"
-            target="_blank" rel="noopener noreferrer"
+          <button
+            v-if="sanitizarUrlSegura(cv.url_publica, { normalizarStorage: true })"
+            type="button"
+            @click="abrirUrlSegura(cv.url_publica, { normalizarStorage: true })"
             class="text-[#00589B] text-xs font-semibold hover:underline flex items-center gap-1 cursor-pointer"
           >
             <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
               <path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
             </svg>
             <span>Ver PDF</span>
-          </a>
+          </button>
           <button
             @click="eliminarCv(cv.id)"
             class="text-red-600 hover:text-red-800 text-xs font-medium cursor-pointer"

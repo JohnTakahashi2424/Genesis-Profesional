@@ -95,12 +95,13 @@
 
   <div id="swagger-ui"></div>
 
+  <noscript>La documentación de la API requiere JavaScript.</noscript>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/swagger-ui/5.18.2/swagger-ui-bundle.min.js" integrity="sha512-9tBcCofqWq+PelL6USpUB7OJrCaObfefi9ht9nVZuKt1XP7eHDs7NwVljLSLVtSsErax1Tz3pG3O82eeq546Rg==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/swagger-ui/5.18.2/swagger-ui-standalone-preset.min.js" integrity="sha512-RYT3vTu8lWSgdoB5zNck/WogIqUb/ap/ivTr6t2LeS+MwqxRQsnSHkHpJRKjnC4T2fH7OMTxxQoC3jh7KGd3HA==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
   <script>
     window.onload = function() {
       window.ui = SwaggerUIBundle({
-        url: "/api-docs.json",
+        url: "/api/docs",
         dom_id: '#swagger-ui',
         deepLinking: true,
         presets: [

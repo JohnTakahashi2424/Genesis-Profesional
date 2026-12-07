@@ -18,7 +18,7 @@ class BrevoMailService
      * y el consecuente error 504 Gateway Timeout en Netlify.
      * La API REST funciona por HTTPS estándar (puerto 443) y envía en menos de 500 ms.
      */
-    public static function enviarCodigo(string $correoDestino, string $nombreDestino, string $codigo): array
+    public static function enviarCodigoRecuperacion(string $correoDestino, string $nombreDestino, string $codigo): array
     {
         $apiKey = env('BREVO_API_KEY');
 

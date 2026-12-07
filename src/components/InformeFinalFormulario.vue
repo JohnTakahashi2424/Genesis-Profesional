@@ -1,6 +1,12 @@
 <script setup>
 import { authStorage } from '../utils/storage'
 import { logger } from '../utils/logger'
+import {
+  obtenerScoreMesInforme,
+  ordenarReportesPorMesDesc,
+  validarCamposInformeFinal,
+  construirCamposTextoInforme
+} from '../utils/informes'
 
 import { ref, computed, onMounted } from 'vue'
 import axios from 'axios'
@@ -29,7 +35,7 @@ const form = ref({
   generalidades: '',
   procedimiento_pasantia: '',
   descripcion_empresa: '',
-  descripcion_pasantia: '',
+  descripcion_pasantia: ''
 })
 
 // Control de validación visual al enviar
@@ -38,82 +44,11 @@ const intentoEnvio = ref(false)
 // ----------------------------------------------------
 // SECCIÓN 1: Reportes Mensuales para Adjuntar (Ordenados de mes mayor a menor)
 // ----------------------------------------------------
-const mapaMeses = {
-  enero: 1, ene: 1, ener: 1,
-  febrero: 2, feb: 2, febr: 2,
-  marzo: 3, mar: 3,
-  abril: 4, abr: 4,
-  mayo: 5, may: 5,
-  junio: 6, jun: 6,
-  julio: 7, jul: 7,
-  agosto: 8, ago: 8, agost: 8,
-  septiembre: 9, sept: 9, sep: 9, setiembre: 9,
-  octubre: 10, oct: 10,
-  noviembre: 11, nov: 11,
-  diciembre: 12, dic: 12
-}
-
-const obtenerScoreMes = (item) => {
-  if (!item) return 0
-  let anio = 2026
-  let mesNum = 0
-
-  if (item.fecha_inicio) {
-    const limpio = String(item.fecha_inicio).split('T')[0]
-    const partes = limpio.split('-')
-    if (partes.length >= 2) {
-      anio = Number.parseInt(partes[0], 10) || 2026
-      mesNum = Number.parseInt(partes[1], 10) || 0
-    }
-  }
-
-  if (!mesNum && item.mes) {
-    const mesLimpio = String(item.mes).toLowerCase().trim()
-    for (const [clave, val] of Object.entries(mapaMeses)) {
-      if (mesLimpio.startsWith(clave)) {
-        mesNum = val
-        break
-      }
-    }
-  }
-
-  if (!mesNum && item.periodo) {
-    const perLimpio = String(item.periodo).toLowerCase()
-    for (const [clave, val] of Object.entries(mapaMeses)) {
-      if (perLimpio.includes(clave)) {
-        mesNum = val
-        break
-      }
-    }
-  }
-
-  if (item.periodo) {
-    const matchAnio = String(item.periodo).match(/\b(20\d{2})\b/)
-    if (matchAnio) {
-      anio = Number.parseInt(matchAnio[1], 10)
-    }
-  }
-
-  return (anio * 100) + mesNum
-}
-
-const ordenarPorMesMayorAMenor = (lista) => {
-  if (!Array.isArray(lista)) return []
-  return [...lista].sort((a, b) => {
-    const scoreA = obtenerScoreMes(a)
-    const scoreB = obtenerScoreMes(b)
-    if (scoreB !== scoreA) {
-      return scoreB - scoreA
-    }
-    return (Number(b.id) || 0) - (Number(a.id) || 0)
-  })
-}
-
 const reportesDisponibles = ref([])
 
 // Lista computada garantizada de mayor a menor
 const reportesDisponiblesOrdenados = computed(() => {
-  return ordenarPorMesMayorAMenor(reportesDisponibles.value)
+  return ordenarReportesPorMesDesc(reportesDisponibles.value)
 })
 
 const formatearRangoPeriodo = (periodo) => {
@@ -229,12 +164,12 @@ const actualizarColumnasPresupuesto = () => {
 
   // Ordenar cronológicamente ascendente (desde el primer reporte hasta el último)
   const reportesAsc = [...reportesDisponibles.value].sort((a, b) => {
-    return obtenerScoreMes(a) - obtenerScoreMes(b)
+    return obtenerScoreMesInforme(a) - obtenerScoreMesInforme(b)
   })
 
   const cols = []
   reportesAsc.forEach(rep => {
-    const score = obtenerScoreMes(rep)
+    const score = obtenerScoreMesInforme(rep)
     const mesNum = score % 100
     const abrev = mapaMesesAbrev[mesNum] || rep.mes
     if (abrev && !cols.includes(abrev)) {
@@ -384,25 +319,19 @@ const cargarDatosIniciales = async () => {
     }
 
     const res = await axios.get('/api/informes-finales/formulario-inicial', config)
-    if (res.data && res.data.data) {
-      const data = res.data.data
+    const data = res.data?.data
+    if (data) {
       if (data.nombre_pasante) form.value.nombre_pasante = data.nombre_pasante
       if (data.institucion) form.value.institucion = data.institucion
 
-      // Cargar única y exclusivamente los reportes reales creados en la BD
-      if (Array.isArray(data.reportes_disponibles)) {
-        const mapeados = data.reportes_disponibles.map(r => ({
-          ...r,
-          seleccionado: false
-        }))
-        reportesDisponibles.value = ordenarPorMesMayorAMenor(mapeados)
-      } else {
-        reportesDisponibles.value = []
-      }
+      const disponibles = Array.isArray(data.reportes_disponibles) ? data.reportes_disponibles : []
+      reportesDisponibles.value = ordenarReportesPorMesDesc(
+        disponibles.map(r => ({ ...r, seleccionado: false }))
+      )
       actualizarColumnasPresupuesto()
     }
-  } catch (e) {
-    console.info('No se encontraron reportes o usuario nuevo.')
+  } catch (error) {
+    console.info('No se encontraron reportes o usuario nuevo.', error?.message)
     reportesDisponibles.value = []
     actualizarColumnasPresupuesto()
   } finally {
@@ -415,6 +344,66 @@ onMounted(() => {
   actualizarColumnasPresupuesto()
 })
 
+const notificarSincronizacionInforme = () => {
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      const canalSync = new BroadcastChannel('genesis_historial_sync')
+      canalSync.postMessage({ tipo: 'informe_final_creado', timestamp: Date.now() })
+      canalSync.close()
+    }
+  } catch (e) {
+    logger.warn('BroadcastChannel no disponible:', e)
+  }
+
+  try {
+    localStorage.setItem('genesis_historial_evento', JSON.stringify({
+      tipo: 'informe_final_creado',
+      timestamp: Date.now()
+    }))
+    localStorage.setItem('genesis_historial_updated', Date.now().toString())
+    window.dispatchEvent(new CustomEvent('pasantia-actualizada'))
+    localStorage.setItem('genesis_pasantia_updated', Date.now().toString())
+  } catch (errBroadcast) {
+    logger.warn('BroadcastChannel no disponible:', errBroadcast)
+  }
+}
+
+const enfocarPrimerCampoInvalido = () => {
+  setTimeout(() => {
+    const primerInvalido = document.querySelector('.border-red-500')
+    if (primerInvalido) {
+      primerInvalido.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      primerInvalido.focus()
+    }
+  }, 50)
+}
+
+const construirFormDataEnvio = () => {
+  const userId = usuario.value?.id || usuario.value?.user_id
+  const formData = new FormData()
+  const campos = construirCamposTextoInforme({
+    form: form.value,
+    userId,
+    columnasMeses: columnasMeses.value,
+    filasPresupuesto: filasPresupuesto.value,
+    reportesDisponibles: reportesDisponibles.value,
+    anexos: anexos.value,
+    calcularTotalFila
+  })
+
+  for (const [clave, valor] of Object.entries(campos)) {
+    formData.append(clave, valor)
+  }
+
+  anexos.value.forEach((anx, i) => {
+    if (anx.file) {
+      formData.append(`archivos[${i}]`, anx.file)
+    }
+  })
+
+  return formData
+}
+
 // ----------------------------------------------------
 // Envío del Formulario (Guardar / Enviar Informe)
 // ----------------------------------------------------
@@ -422,75 +411,16 @@ const enviarInforme = async () => {
   intentoEnvio.value = true
   mensajeError.value = ''
 
-  // Validaciones requeridas
-  if (!form.value.nombre_pasante?.trim() ||
-      !form.value.institucion?.trim() ||
-      !form.value.presentacion?.trim() ||
-      !form.value.generalidades?.trim() ||
-      !form.value.procedimiento_pasantia?.trim() ||
-      !form.value.descripcion_empresa?.trim() ||
-      !form.value.descripcion_pasantia?.trim() ||
-      totalReportesSeleccionados.value === 0) {
-    setTimeout(() => {
-      const primerInvalido = document.querySelector('.border-red-500')
-      if (primerInvalido) {
-        primerInvalido.scrollIntoView({ behavior: 'smooth', block: 'center' })
-        primerInvalido.focus()
-      }
-    }, 50)
+  if (!validarCamposInformeFinal(form.value, totalReportesSeleccionados.value)) {
+    enfocarPrimerCampoInvalido()
     return
   }
-
-  const reportesSeleccionadosIds = reportesDisponibles.value
-    .filter(r => r.seleccionado)
-    .map(r => r.id)
 
   enviando.value = true
 
   try {
-    const userId = usuario.value?.id || usuario.value?.user_id
     const token = authStorage.getToken()
-    
-    // Preparar FormData para soportar subida de archivos anexos
-    const formData = new FormData()
-    formData.append('user_id', userId || '')
-    formData.append('nombre_pasante', form.value.nombre_pasante)
-    formData.append('institucion', form.value.institucion)
-    formData.append('presentacion', form.value.presentacion)
-    formData.append('generalidades', form.value.generalidades)
-    formData.append('procedimiento_pasantia', form.value.procedimiento_pasantia)
-    formData.append('descripcion_empresa', form.value.descripcion_empresa)
-    formData.append('descripcion_pasantia', form.value.descripcion_pasantia)
-    formData.append('estado', 'Enviado')
-
-    // IDs de reportes seleccionados
-    formData.append('reportes_ids', JSON.stringify(reportesSeleccionadosIds))
-
-    // Columnas del presupuesto
-    formData.append('presupuesto_columnas', JSON.stringify(columnasMeses.value))
-
-    // Items del presupuesto
-    const itemsFormateados = filasPresupuesto.value.map((fila, idx) => ({
-      gasto: fila.gasto.trim() || `Gasto ${idx + 1}`,
-      orden: idx + 1,
-      montos: fila.montos,
-      total: calcularTotalFila(fila)
-    }))
-    formData.append('presupuesto_items', JSON.stringify(itemsFormateados))
-
-    // Adjuntar archivos anexos y sus metadatos
-    anexos.value.forEach((anx, i) => {
-      if (anx.file) {
-        formData.append(`archivos[${i}]`, anx.file)
-      }
-    })
-    formData.append('anexos_meta', JSON.stringify(anexos.value.map(a => ({
-      nombre: a.nombre,
-      tipo: a.tipo,
-      es_imagen: a.es_imagen,
-      url: a.url && a.url.startsWith('data:') ? a.url : ''
-    }))))
-
+    const formData = construirFormDataEnvio()
     const config = {
       headers: {
         'Content-Type': 'multipart/form-data',
@@ -500,31 +430,8 @@ const enviarInforme = async () => {
 
     const res = await axios.post('/api/informes-finales', formData, config)
 
-    if (res.data && res.data.exito) {
-      // Notificar en tiempo real a otras pestañas y ventanas abiertas (Historial de progreso)
-      try {
-        if (typeof BroadcastChannel !== 'undefined') {
-          const canalSync = new BroadcastChannel('genesis_historial_sync')
-          canalSync.postMessage({
-            tipo: 'informe_final_creado',
-            timestamp: Date.now()
-          })
-          canalSync.close()
-        }
-      } catch (e) {
-        logger.warn('BroadcastChannel no disponible:', e)
-      }
-
-      try {
-        localStorage.setItem('genesis_historial_evento', JSON.stringify({
-          tipo: 'informe_final_creado',
-          timestamp: Date.now()
-        }))
-        localStorage.setItem('genesis_historial_updated', Date.now().toString())
-        window.dispatchEvent(new CustomEvent('pasantia-actualizada'))
-        localStorage.setItem('genesis_pasantia_updated', Date.now().toString())
-      } catch (errBroadcast) { logger.warn('BroadcastChannel no disponible:', errBroadcast) }
-
+    if (res.data?.exito) {
+      notificarSincronizacionInforme()
       toastExitoVisible.value = true
     } else {
       mensajeError.value = res.data?.mensaje || 'Ocurrió un error al registrar el informe final.'

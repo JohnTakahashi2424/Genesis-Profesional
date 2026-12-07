@@ -1,4 +1,5 @@
 import { logger } from '../utils/logger'
+import { mostrarAviso } from '../utils/avisos'
 import authService from './authService'
 
 const TIEMPO_INACTIVIDAD_MS = 3 * 60 * 1000 // 3 minutos (180,000 ms)
@@ -32,7 +33,7 @@ function resetearTimer() {
       if (typeof callbackExpiracion === 'function') {
         callbackExpiracion()
       } else {
-        alert('Tu sesión ha finalizado por inactividad (3 minutos).')
+        mostrarAviso('Tu sesión ha finalizado por inactividad (3 minutos).')
         window.location.href = '/'
       }
     }, TIEMPO_INACTIVIDAD_MS)

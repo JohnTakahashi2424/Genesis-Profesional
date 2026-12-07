@@ -1,4 +1,4 @@
-﻿# Variables de entorno y secretos
+# Variables de entorno y secretos
 .env
 .env.*
 !.env.example
@@ -30,3 +30,6 @@ pnpm-debug.log*
 
 # API Collections locales
 *API Collection*
+
+# Scripts temporales de analisis
+scratch/

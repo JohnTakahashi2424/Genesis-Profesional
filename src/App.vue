@@ -7,6 +7,8 @@ import RecuperarPasswordModal from './components/RecuperarPasswordModal.vue'
 import PasantePanel from './components/PasantePanel.vue'
 import authService from './services/authService'
 import inactivityService from './services/inactivityService'
+import { resolverEstadoRuta } from './utils/routing'
+import { navegarHistorial } from './utils/navegacion'
 
 const vistaActual = ref('landing')
 const tabLandingActual = ref('inicio')
@@ -16,61 +18,16 @@ const mostrarRecuperar = ref(false)
 const origenRegistro = ref('landing') // 'landing' | 'login'
 
 const sincronizarRuta = () => {
-  const path = window.location.pathname.toLowerCase()
-
-  // Si existe token y sesión activa, redirigir directamente al panel si se ingresa a /login o a la Landing
-  if (authService.isAuthenticated() && (path === '/login' || path === '/registro' || path === '/' || path === '')) {
-    vistaActual.value = 'panel'
-    mostrarLogin.value = false
-    mostrarRegistro.value = false
-    mostrarRecuperar.value = false
-    if (window.location.pathname !== '/pasante') {
-      window.history.replaceState({ vista: 'panel' }, '', '/pasante')
-    }
-    return
+  const estado = resolverEstadoRuta(window.location.pathname, authService.isAuthenticated())
+  vistaActual.value = estado.vistaActual
+  mostrarLogin.value = estado.mostrarLogin
+  mostrarRegistro.value = estado.mostrarRegistro
+  mostrarRecuperar.value = estado.mostrarRecuperar
+  if (estado.tabLandingActual) {
+    tabLandingActual.value = estado.tabLandingActual
   }
-
-  // Rutas del panel de usuario (pasante / estudiante / supervisor / vicedecano)
-  if (
-    path.includes('/pasante') || 
-    path.includes('/estudiante') || 
-    path.includes('/supervisor') || 
-    path.includes('/vicedecano') || 
-    path.includes('/panel-pasante') ||
-    path.includes('/dashboard')
-  ) {
-    vistaActual.value = 'panel'
-    mostrarLogin.value = false
-    mostrarRegistro.value = false
-    mostrarRecuperar.value = false
-    return
-  }
-
-  // Rutas de la Landing Page y Modales
-  vistaActual.value = 'landing'
-
-  if (path === '/login') {
-    mostrarLogin.value = true
-    mostrarRegistro.value = false
-    mostrarRecuperar.value = false
-  } else if (path === '/registro') {
-    mostrarRegistro.value = true
-    mostrarLogin.value = false
-    mostrarRecuperar.value = false
-  } else if (path === '/recuperar' || path === '/recuperar-password' || path === '/olvide-contrasena') {
-    mostrarRecuperar.value = true
-    mostrarLogin.value = false
-    mostrarRegistro.value = false
-  } else {
-    mostrarLogin.value = false
-    mostrarRegistro.value = false
-    mostrarRecuperar.value = false
-
-    if (path.includes('/empresas')) tabLandingActual.value = 'empresas'
-    else if (path.includes('/areas')) tabLandingActual.value = 'areas'
-    else if (path.includes('/requisitos')) tabLandingActual.value = 'requisitos'
-    else if (path.includes('/alcance')) tabLandingActual.value = 'alcance'
-    else tabLandingActual.value = 'inicio'
+  if (estado.replacePath) {
+    navegarHistorial(estado.replacePath, { vista: 'panel' }, { reemplazar: true })
   }
 }
 
@@ -87,7 +44,7 @@ const handleLogin = () => {
     vistaActual.value = 'panel'
     cerrarModales()
     if (window.location.pathname !== '/pasante') {
-      window.history.pushState({ vista: 'panel' }, '', '/pasante')
+      navegarHistorial('/pasante', { vista: 'panel' })
     }
     return
   }
@@ -95,7 +52,7 @@ const handleLogin = () => {
   mostrarRecuperar.value = false
   mostrarLogin.value = true
   if (window.location.pathname !== '/login') {
-    window.history.pushState({ modal: 'login' }, '', '/login')
+    navegarHistorial('/login', { modal: 'login' })
   }
 }
 
@@ -105,7 +62,7 @@ const handleRegistro = (origen = 'landing') => {
   mostrarRecuperar.value = false
   mostrarRegistro.value = true
   if (window.location.pathname !== '/registro') {
-    window.history.pushState({ modal: 'registro' }, '', '/registro')
+    navegarHistorial('/registro', { modal: 'registro' })
   }
 }
 
@@ -114,7 +71,7 @@ const handleRecuperar = () => {
   mostrarRegistro.value = false
   mostrarRecuperar.value = true
   if (window.location.pathname !== '/recuperar') {
-    window.history.pushState({ modal: 'recuperar' }, '', '/recuperar')
+    navegarHistorial('/recuperar', { modal: 'recuperar' })
   }
 }
 
@@ -125,7 +82,7 @@ const cerrarModales = () => {
   const rutasModal = ['/login', '/registro', '/recuperar', '/recuperar-password', '/olvide-contrasena']
   if (rutasModal.includes(window.location.pathname)) {
     const baseTarget = tabLandingActual.value === 'inicio' ? '/' : `/${tabLandingActual.value}`
-    window.history.pushState({}, '', baseTarget)
+    navegarHistorial(baseTarget, {})
   }
 }
 
@@ -133,7 +90,7 @@ const handleCambioTabLanding = (tab) => {
   tabLandingActual.value = tab
   const targetPath = tab === 'inicio' ? '/' : `/${tab}`
   if (window.location.pathname !== targetPath && !mostrarLogin.value && !mostrarRegistro.value && !mostrarRecuperar.value) {
-    window.history.pushState({ tab }, '', targetPath)
+    navegarHistorial(targetPath, { tab })
   }
 }
 
@@ -152,7 +109,7 @@ const handleLoginExitoso = (respuesta) => {
     if (rutaDestino === '') rutaDestino = '/pasante'
   }
   if (window.location.pathname !== rutaDestino) {
-    window.history.pushState({ vista: 'panel' }, '', rutaDestino)
+    navegarHistorial(rutaDestino, { vista: 'panel' })
   }
   inactivityService.iniciar(() => handleLogout())
 }
@@ -164,7 +121,7 @@ const handleLogout = async () => {
   tabLandingActual.value = 'inicio'
   cerrarModales()
   if (window.location.pathname !== '/') {
-    window.history.pushState({}, '', '/')
+    navegarHistorial('/', {})
   }
 }
 </script>

@@ -1,6 +1,11 @@
 <script setup>
 import { ref, watch } from 'vue'
 import authService from '../services/authService'
+import {
+  esCorreoSintaxisValida,
+  validarCamposLogin,
+  resolverErrorLogin
+} from '../utils/authForms'
 
 const emit = defineEmits(['close', 'abrir-registro', 'login-exitoso', 'olvide-contrasena'])
 
@@ -24,105 +29,50 @@ watch(() => form.value.correo, (nuevoCorreo) => {
     errorCorreo.value = ''
     return
   }
-  const regexEmail = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/
-  if (correoLimpio.length > 254 || !regexEmail.test(correoLimpio)) {
+  if (!esCorreoSintaxisValida(correoLimpio)) {
     errorCorreo.value = 'El formato del correo institucional es inválido.'
     return
   }
-  if (!correoLimpio.endsWith('@ugb.edu.sv')) {
-    errorCorreo.value = 'El correo debe pertenecer al dominio institucional (@ugb.edu.sv)'
-    return
-  }
-  errorCorreo.value = ''
+  errorCorreo.value = correoLimpio.endsWith('@ugb.edu.sv')
+    ? ''
+    : 'El correo debe pertenecer al dominio institucional (@ugb.edu.sv)'
 })
 
 // Manejo del envío del formulario y consumo de la API
 const handleLogin = async () => {
-  // Si ya está en proceso de carga, evitar envíos duplicados
   if (loading.value) return
 
-  // Limpiar errores previos
   errorCorreo.value = ''
   errorContrasena.value = ''
   errorGeneral.value = ''
 
-  const correoLimpio = form.value.correo.trim().toLowerCase()
-  const pass = form.value.contrasena
-
-  let hayErrores = false
-
-  // 1. Validación de campos obligatorios individuales
-  if (!correoLimpio) {
-    errorCorreo.value = 'Debe completar todos los campos para continuar'
-    hayErrores = true
-  } else {
-    // 2. Validación sintáctica y dominio del correo institucional si fue provisto
-    const regexEmail = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/
-    if (correoLimpio.length > 254 || !regexEmail.test(correoLimpio)) {
-      errorCorreo.value = 'El formato del correo institucional es inválido.'
-      hayErrores = true
-    } else if (!correoLimpio.endsWith('@ugb.edu.sv')) {
-      errorCorreo.value = 'El correo debe pertenecer al dominio institucional (@ugb.edu.sv)'
-      hayErrores = true
-    }
-  }
-
-  if (!pass) {
-    errorContrasena.value = 'Debe completar todos los campos para continuar'
-    hayErrores = true
-  }
-
-  // Si hay algún campo faltante o inválido, detener aquí y no consultar la base de datos
-  if (hayErrores) {
+  const validacion = validarCamposLogin(form.value.correo, form.value.contrasena)
+  if (!validacion.valido) {
+    errorCorreo.value = validacion.errorCorreo
+    errorContrasena.value = validacion.errorContrasena
     return
   }
 
-  // Una vez cumplidos los campos, se bloquea el botón para no enviar peticiones de más a la db
   loading.value = true
 
   try {
-    // Consumo de la API POST /api/auth/login
     const res = await authService.login({
-      correo: correoLimpio,
-      contrasena: pass
+      correo: validacion.correoLimpio,
+      contrasena: validacion.pass
     })
 
     emit('login-exitoso', res)
 
-    // Redirección directa al panel institucional (ej. panel del pasante) o cerrar modal
     if (res.redireccion && window.location.pathname !== res.redireccion) {
       window.location.href = res.redireccion
     } else {
       emit('close')
     }
-
   } catch (err) {
-    if (err.response && err.response.data) {
-      const status = err.response.status
-      const data = err.response.data
-
-      if (status === 401) {
-        // Credenciales incorrectas o usuario no encontrado (según Imagen 2)
-        errorContrasena.value = data.mensaje || 'Correo o contraseña incorrectos. Intentalo de nuevo.'
-      } else if (status === 422) {
-        // Fallo de validación en backend
-        if (data.errores) {
-          if (data.errores.correo) errorCorreo.value = data.errores.correo[0]
-          if (data.errores.contrasena) errorContrasena.value = data.errores.contrasena[0]
-        }
-        if (!errorCorreo.value && !errorContrasena.value) {
-          if (!form.value.correo.trim()) errorCorreo.value = data.mensaje || 'Debe completar todos los campos para continuar'
-          if (!form.value.contrasena) errorContrasena.value = data.mensaje || 'Debe completar todos los campos para continuar'
-        }
-      } else if (status === 403) {
-        // Cuenta inactiva
-        errorGeneral.value = data.mensaje || 'La cuenta no se encuentra activa en el sistema.'
-      } else {
-        errorGeneral.value = data.mensaje || 'Error al procesar la solicitud. Intente de nuevo.'
-      }
-    } else {
-      errorGeneral.value = 'Error al conectar con el servidor. Intente más tarde.'
-    }
+    const erroresMapeados = resolverErrorLogin(err, form.value)
+    errorCorreo.value = erroresMapeados.errorCorreo
+    errorContrasena.value = erroresMapeados.errorContrasena
+    errorGeneral.value = erroresMapeados.errorGeneral
   } finally {
     loading.value = false
   }

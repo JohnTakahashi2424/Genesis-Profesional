@@ -1,6 +1,13 @@
 <script setup>
 import { authStorage } from '../utils/storage'
 import { logger } from '../utils/logger'
+import {
+  formatearFechaNotificacion,
+  construirConfigListaNotificaciones,
+  construirConfigAccionNotificacion,
+  debeMostrarBotonRecurso as verificarBotonRecurso,
+  resolverDestinoNotificacion
+} from '../utils/notificaciones'
 
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import axios from 'axios'
@@ -29,27 +36,14 @@ const eliminandoId = ref(null)
 
 // Helper para formatear fecha idéntica a la maqueta (Ej: 28 de feb. 2026 - 01:08:09 p.m.)
 const formatearFecha = (fechaRaw, formateadaBack) => {
-  if (formateadaBack && typeof formateadaBack === 'string' && formateadaBack.includes(' - ')) {
-    return formateadaBack
-  }
-  if (!fechaRaw) return ''
-  try {
-    const d = new Date(fechaRaw)
-    if (Number.isNaN(d.getTime())) return fechaRaw
-    const meses = ['ene.', 'feb.', 'mar.', 'abr.', 'may.', 'jun.', 'jul.', 'ago.', 'sep.', 'oct.', 'nov.', 'dic.']
-    const dia = d.getDate()
-    const mes = meses[d.getMonth()]
-    const anio = d.getFullYear()
-    let horas = d.getHours()
-    const minutos = String(d.getMinutes()).padStart(2, '0')
-    const segundos = String(d.getSeconds()).padStart(2, '0')
-    const ampm = horas >= 12 ? 'p.m.' : 'a.m.'
-    horas = horas % 12
-    horas = horas ? horas : 12
-    const horasStr = String(horas).padStart(2, '0')
-    return `${dia} de ${mes} ${anio} - ${horasStr}:${minutos}:${segundos} ${ampm}`
-  } catch (e) {
-    return fechaRaw
+  return formatearFechaNotificacion(fechaRaw, formateadaBack)
+}
+
+const sincronizarContadorNotificaciones = (resData) => {
+  if (typeof resData?.no_leidas_count === 'number') {
+    emit('actualizar-contador', resData.no_leidas_count)
+  } else {
+    emit('actualizar-contador')
   }
 }
 
@@ -59,39 +53,16 @@ const cargarNotificaciones = async (silencioso = false) => {
     if (!silencioso && notificaciones.value.length === 0) {
       cargando.value = true
     }
-    const userId = usuario.value?.id || usuario.value?.user_id || ''
-    const token = authStorage.getToken()
-    
-    const config = {
-      params: {
-        orden: filtroOrden.value
-      }
-    }
-
-    if (userId) {
-      config.params.user_id = userId
-    }
-    
-    // Mapear filtro de lectura
-    if (filtroEstado.value === 'No leídos') {
-      config.params.estado = 'no_leidos'
-    } else if (filtroEstado.value === 'Leídos') {
-      config.params.estado = 'leidos'
-    } else {
-      config.params.estado = 'todos'
-    }
-
-    if (token) {
-      config.headers = { Authorization: `Bearer ${token}` }
-    }
+    const config = construirConfigListaNotificaciones({
+      usuario: usuario.value,
+      token: authStorage.getToken(),
+      filtroOrden: filtroOrden.value,
+      filtroEstado: filtroEstado.value
+    })
 
     const res = await axios.get('/api/notificaciones', config)
-    if (res.data && Array.isArray(res.data.items)) {
-      notificaciones.value = res.data.items
-    } else {
-      notificaciones.value = []
-    }
-    if (res.data && typeof res.data.no_leidas_count === 'number') {
+    notificaciones.value = Array.isArray(res.data?.items) ? res.data.items : []
+    if (typeof res.data?.no_leidas_count === 'number') {
       emit('actualizar-contador', res.data.no_leidas_count)
     }
   } catch (e) {
@@ -173,27 +144,15 @@ const verDetalleNotificacion = async (item) => {
   vista.value = 'detalle'
   window.scrollTo({ top: 0, behavior: 'smooth' })
 
-  // Si no estaba leída, marcarla en la base de datos
-  if (!item.leido_at) {
-    item.leido_at = new Date().toISOString()
-    try {
-      const token = authStorage.getToken()
-      const userId = usuario.value?.id || usuario.value?.user_id || ''
-      const config = {
-        params: userId ? { user_id: userId } : {}
-      }
-      if (token) {
-        config.headers = { Authorization: `Bearer ${token}`, 'X-User-Id': userId }
-      }
-      const res = await axios.patch(`/api/notificaciones/${item.id}/leer`, {}, config)
-      if (res.data && typeof res.data.no_leidas_count === 'number') {
-        emit('actualizar-contador', res.data.no_leidas_count)
-      } else {
-        emit('actualizar-contador')
-      }
-    } catch (e) {
-      logger.warn('No se pudo marcar como leída en API:', e?.message)
-    }
+  if (item.leido_at) return
+
+  item.leido_at = new Date().toISOString()
+  try {
+    const config = construirConfigAccionNotificacion(usuario.value, authStorage.getToken())
+    const res = await axios.patch(`/api/notificaciones/${item.id}/leer`, {}, config)
+    sincronizarContadorNotificaciones(res.data)
+  } catch (e) {
+    logger.warn('No se pudo marcar como leída en API:', e?.message)
   }
 }
 
@@ -206,21 +165,10 @@ const volverALista = () => {
 const eliminarNotificacion = async (id) => {
   eliminandoId.value = id
   try {
-    const userId = usuario.value?.id || usuario.value?.user_id || ''
-    const token = authStorage.getToken()
-    const config = {
-      params: userId ? { user_id: userId } : {}
-    }
-    if (token) {
-      config.headers = { Authorization: `Bearer ${token}`, 'X-User-Id': userId }
-    }
+    const config = construirConfigAccionNotificacion(usuario.value, authStorage.getToken())
     const res = await axios.delete(`/api/notificaciones/${id}`, config)
     notificaciones.value = notificaciones.value.filter(n => n.id !== id)
-    if (res.data && typeof res.data.no_leidas_count === 'number') {
-      emit('actualizar-contador', res.data.no_leidas_count)
-    } else {
-      emit('actualizar-contador')
-    }
+    sincronizarContadorNotificaciones(res.data)
   } catch (e) {
     logger.error('Error al eliminar la notificación:', e?.message || '')
   } finally {
@@ -232,99 +180,18 @@ const eliminarNotificacion = async (id) => {
 // Determinar si la notificación seleccionada debe mostrar el botón "ver reporte"
 // Notificaciones de bienvenida o generales no tienen reporte asociado y solo muestran el mensaje
 const debeMostrarBotonRecurso = computed(() => {
-  const notif = notificacionSeleccionada.value
-  if (!notif) return false
-
-  const titulo = (notif.titulo || '').toLowerCase()
-  const tipo = (notif.tipo || '').toLowerCase()
-  const mensaje = (notif.mensaje || '').toLowerCase()
-
-  // Si es de bienvenida o general sin reporte, no mostrar el botón
-  if (
-    titulo.includes('bienvenid') || 
-    tipo === 'general' || 
-    tipo === 'bienvenida' || 
-    mensaje.includes('bienvenido') || 
-    mensaje.includes('cuenta ha sido creada')
-  ) {
-    return false
-  }
-
-  // Solo mostrar si está explícitamente asociada a reportes, observaciones o informe final
-  if (
-    titulo.includes('reporte') || 
-    titulo.includes('informe') || 
-    titulo.includes('observaci') ||
-    tipo === 'reporte' ||
-    tipo === 'observacion' ||
-    tipo === 'informe_final' ||
-    (notif.enlace && notif.enlace.includes('reporte'))
-  ) {
-    return true
-  }
-
-  return false
+  return verificarBotonRecurso(notificacionSeleccionada.value)
 })
 
 const irAlRecurso = (enlace) => {
   const notif = notificacionSeleccionada.value
   volverALista()
 
-  const titulo = (notif?.titulo || '').toLowerCase()
-  const mensaje = (notif?.mensaje || '').toLowerCase()
-  const url = (enlace || notif?.enlace || '').toLowerCase()
-
-  const textoCompleto = `${titulo} ${mensaje} ${url}`
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-
-  // Detectar si la notificación es relativa a un Informe Final
-  const esInformeFinal = textoCompleto.includes('informe final') ||
-    textoCompleto.includes('reporte final') ||
-    textoCompleto.includes('informe-final') ||
-    textoCompleto.includes('informe_final') ||
-    (textoCompleto.includes('final') && (textoCompleto.includes('informe') || textoCompleto.includes('reporte')))
-
-  if (esInformeFinal) {
-    let targetId = null
-    const matchId = url.match(/informe-final\/(\d+)/) || url.match(/reportes\/(\d+)/) || url.match(/(\d+)/)
-    if (matchId && matchId[1]) {
-      targetId = matchId[1]
-    } else if (textoCompleto.includes('cass') && !textoCompleto.includes('empresas cass')) {
-      targetId = '3'
-    } else if (textoCompleto.includes('empresas cass')) {
-      targetId = '2'
-    }
-
-    localStorage.setItem('genesis_ver_informe_final', 'true')
-    if (targetId) {
-      localStorage.setItem('genesis_ver_informe_final_id', String(targetId))
-    }
-    emit('navegar', 'reportes', 'informe_final_detalle', targetId)
-    return
+  const destino = resolverDestinoNotificacion(enlace, notif)
+  for (const [clave, valor] of Object.entries(destino.storageUpdates)) {
+    localStorage.setItem(clave, valor)
   }
-
-  const urlFinal = enlace || notif?.enlace || ''
-  if (!urlFinal) {
-    emit('navegar', 'reportes')
-    return
-  }
-
-  if (urlFinal.includes('reporte')) {
-    const matchId = urlFinal.match(/reportes\/(\d+)/)
-    if (matchId && matchId[1]) {
-      localStorage.setItem('genesis_ver_reporte_id', matchId[1])
-      emit('navegar', 'reportes', 'detalle', matchId[1])
-    } else {
-      emit('navegar', 'reportes')
-    }
-  } else if (urlFinal.includes('perfil') || urlFinal.includes('cv')) {
-    emit('navegar', 'perfil')
-  } else if (urlFinal.includes('historial')) {
-    emit('navegar', 'historial')
-  } else {
-    emit('navegar', 'reportes')
-  }
+  emit('navegar', ...destino.navArgs)
 }
 </script>
 

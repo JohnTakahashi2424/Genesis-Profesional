@@ -4,6 +4,8 @@ import { logger } from '../utils/logger'
 
 import { ref, onMounted } from 'vue'
 import axios from 'axios'
+import { sanitizarUrlSegura, abrirUrlSegura } from '../utils/url'
+import { mostrarAviso } from '../utils/avisos'
 
 const emit = defineEmits(['volver'])
 
@@ -93,9 +95,11 @@ const guardarPortafolio = async () => {
     const userId = usuario.value?.id || usuario.value?.user_id || 0
     const headers = getAuthHeaders()
 
-    let linkFinal = form.value.link.trim()
-    if (!linkFinal.startsWith('http://') && !linkFinal.startsWith('https://')) {
-      linkFinal = 'https://' + linkFinal
+    const linkFinal = sanitizarUrlSegura(form.value.link.trim(), { defaultHttps: true })
+    if (!linkFinal) {
+      errorMensaje.value = 'Por favor ingresa un enlace HTTP o HTTPS válido.'
+      guardando.value = false
+      return
     }
 
     if (modoEdicion.value && idEditando.value) {
@@ -173,8 +177,12 @@ const eliminarPortafolio = async (id) => {
     await cargarPortafolios()
   } catch (err) {
     logger.error('Error al eliminar portafolio:', err)
-    alert(err.response?.data?.mensaje || 'No fue posible eliminar el enlace.')
+    mostrarAviso(err.response?.data?.mensaje || 'No fue posible eliminar el enlace.')
   }
+}
+
+const abrirEnlacePortafolio = (item) => {
+  abrirUrlSegura(item.link_portafolio || item.link, { defaultHttps: true })
 }
 
 onMounted(() => {
@@ -351,16 +359,24 @@ onMounted(() => {
 
               <!-- 2. Link -->
               <div class="col-span-5 min-w-0 pr-2">
-                <a 
-                  :href="(item.link_portafolio || item.link || '').startsWith('http') ? (item.link_portafolio || item.link) : 'https://' + (item.link_portafolio || item.link)"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="text-sm text-gray-700 hover:text-blue-600 hover:underline truncate block [overflow-wrap:anywhere]"
+                <button
+                  v-if="sanitizarUrlSegura(item.link_portafolio || item.link, { defaultHttps: true })"
+                  type="button"
+                  @click="abrirEnlacePortafolio(item)"
+                  class="text-sm text-gray-700 hover:text-blue-600 hover:underline truncate block text-left w-full cursor-pointer [overflow-wrap:anywhere]"
                   :title="item.link_portafolio || item.link"
                   style="overflow-wrap: anywhere; word-break: break-all;"
                 >
                   {{ item.link_portafolio || item.link }}
-                </a>
+                </button>
+                <span
+                  v-else
+                  class="text-sm text-gray-400 truncate block [overflow-wrap:anywhere]"
+                  :title="item.link_portafolio || item.link"
+                  style="overflow-wrap: anywhere; word-break: break-all;"
+                >
+                  {{ item.link_portafolio || item.link }}
+                </span>
               </div>
 
               <!-- 3. Acciones (Lápiz y Basurero Rojo de Figma) -->

@@ -6,19 +6,19 @@ import tailwindcss from '@tailwindcss/vite'
 export default defineConfig({
   plugins: [
     vue(),
-    tailwindcss(),
+    tailwindcss()
   ],
   server: {
     proxy: {
       '/api': {
         target: 'http://localhost:8000',
         changeOrigin: true,
-        secure: false,
+        secure: false
       },
       '/storage': {
         target: 'http://localhost:8000',
         changeOrigin: true,
-        secure: false,
+        secure: false
       }
     }
   },

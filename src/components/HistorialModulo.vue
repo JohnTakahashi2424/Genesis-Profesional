@@ -1,6 +1,15 @@
 <script setup>
 import { authStorage } from '../utils/storage'
 import { logger } from '../utils/logger'
+import {
+  normalizarProgresos,
+  construirConfigApiHistorial,
+  mapearItemHistorial,
+  obtenerBordeTarjetaHistorial,
+  formatearFechaHoraPartes as formatearPartesFechaHora,
+  obtenerDescripcionItemHistorial,
+  clasificarAccionHistorial
+} from '../utils/historial'
 
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import axios from 'axios'
@@ -71,66 +80,16 @@ const nuevosItemsIds = ref(new Set())
 let canalBroadcast = null
 let intervalPolling = null
 
-// Normalización matemática estricta del progreso según el modelo de pasantías:
-// - Cada reporte mensual incrementa un 10% hasta un límite del 70% (7 reportes).
-// - El informe final o reporte final autocompleta la barra al 100%.
-// - Cada tarjeta histórica conserva el progreso que se tenía en ese momento exacto.
-const normalizarProgresos = (lista) => {
-  if (!Array.isArray(lista) || lista.length === 0) return []
+const marcarNuevosItems = (itemsMapeados) => {
+  if (itemsHistorial.value.length === 0) return
+  const idsPrevios = new Set(itemsHistorial.value.map(i => i.id))
+  const nuevos = itemsMapeados.filter(i => !idsPrevios.has(i.id))
+  if (nuevos.length === 0) return
 
-  // Orden cronológico ascendente (antiguos primero) para calcular la acumulación cronológica
-  const listaAsc = [...lista].sort((a, b) => {
-    const tA = new Date(a.fecha_exacta_raw || 0).getTime()
-    const tB = new Date(b.fecha_exacta_raw || 0).getTime()
-    return tA - tB
-  })
-
-  const reportesVistos = {}
-  let contadorReportes = 0
-  let ultimoProgreso = 0
-
-  listaAsc.forEach(item => {
-    const textoCompleto = `${item.titulo || ''} ${item.descripcion || ''} ${item.accion_url || ''}`.toLowerCase()
-
-    // 1. Reporte o Informe final -> 100%
-    if (textoCompleto.includes('final')) {
-      ultimoProgreso = 100
-      item.progreso = 100
-      return
-    }
-
-    // 2. ¿Es reporte mensual?
-    const esReporte = ['reportes', 'reportes_aprobados', 'reportes_rechazados'].includes(item.categoria) ||
-      textoCompleto.includes('reporte')
-
-    if (esReporte) {
-      let claveReporte = null
-      const matchMes = textoCompleto.match(/mes de ([a-záéíóúñ]+)/i)
-      const matchId = (item.accion_url || '').match(/reportes\/(\d+)/i)
-
-      if (matchMes) {
-        claveReporte = 'mes_' + matchMes[1].trim().toLowerCase()
-      } else if (matchId) {
-        claveReporte = 'id_' + matchId[1]
-      } else {
-        claveReporte = 'fecha_' + (item.fecha_agrupada || item.id)
-      }
-
-      if (!reportesVistos[claveReporte]) {
-        contadorReportes++
-        const prog = Math.min(70, Math.max(10, contadorReportes * 10))
-        reportesVistos[claveReporte] = prog
-      }
-
-      item.progreso = reportesVistos[claveReporte]
-      ultimoProgreso = item.progreso
-    } else {
-      // Actividades que no son reportes (CV, perfil, fotografía, etc.)
-      item.progreso = ultimoProgreso > 0 ? ultimoProgreso : (Number(item.progreso) || 0)
-    }
-  })
-
-  return listaAsc
+  nuevos.forEach(i => nuevosItemsIds.value.add(i.id))
+  setTimeout(() => {
+    nuevos.forEach(i => nuevosItemsIds.value.delete(i.id))
+  }, 4500)
 }
 
 // Cargar actividades desde la base de datos asegurando que no se omita ningún elemento del diseño
@@ -140,46 +99,12 @@ const cargarHistorialDesdeApi = async (silencioso = false) => {
     if (!silencioso && itemsHistorial.value.length === 0) {
       cargando.value = true
     }
-    const userId = usuario.value?.id || usuario.value?.user_id || usuario.value?.usuario_id
-    const token = authStorage.getToken()
-    
-    const config = {}
-    if (token) {
-      config.headers = { Authorization: `Bearer ${token}` }
-    }
-    if (userId) {
-      config.params = { user_id: userId }
-    }
-
+    const config = construirConfigApiHistorial(usuario.value, authStorage.getToken())
     const res = await axios.get('/api/historial-progreso', config)
-    if (res.data && Array.isArray(res.data.items)) {
-      const itemsMapeados = res.data.items.map(item => ({
-        id: item.id,
-        fecha_agrupada: item.fecha_agrupada || item.fecha,
-        fecha_exacta_raw: item.fecha_exacta || item.created_at,
-        titulo: item.titulo,
-        descripcion: item.descripcion,
-        fecha_exacta_formato: item.fecha_hora_formateada || item.fecha_exacta,
-        accion_texto: item.accion_texto || 'Ver reporte',
-        accion_url: item.accion_url,
-        accion_destino: item.accion_url?.includes('perfil') ? 'perfil' : (item.accion_url?.includes('cv') ? 'cv' : 'reportes'),
-        progreso: Number(item.progreso) || 0,
-        categoria: item.categoria || 'reportes'
-      }))
 
-      // Detectar nuevos ítems para destacarlos visualmente en vivo
-      if (itemsHistorial.value.length > 0) {
-        const idsPrevios = new Set(itemsHistorial.value.map(i => i.id))
-        const nuevos = itemsMapeados.filter(i => !idsPrevios.has(i.id))
-        if (nuevos.length > 0) {
-          nuevos.forEach(i => nuevosItemsIds.value.add(i.id))
-          setTimeout(() => {
-            nuevos.forEach(i => nuevosItemsIds.value.delete(i.id))
-          }, 4500)
-        }
-      }
-
-      // Aplicar cálculo de progreso progresivo
+    if (Array.isArray(res.data?.items)) {
+      const itemsMapeados = res.data.items.map(mapearItemHistorial)
+      marcarNuevosItems(itemsMapeados)
       itemsHistorial.value = normalizarProgresos(itemsMapeados)
     } else if (!silencioso) {
       itemsHistorial.value = []
@@ -292,24 +217,7 @@ const gruposPorFecha = computed(() => {
 
 // Obtener el color exacto del borde según el tipo de actividad
 const obtenerBordeTarjeta = (categoria) => {
-  switch (categoria) {
-    case 'cv':
-      return 'border-2 border-[#9E2A2B]'
-    case 'reportes':
-      return 'border-2 border-[#1E3A8A]'
-    case 'anexos':
-      return 'border-2 border-[#F59E0B]'
-    case 'reportes_rechazados':
-      return 'border-2 border-[#DC2626]'
-    case 'reportes_aprobados':
-      return 'border-2 border-[#16A34A]'
-    case 'cambio_estado':
-      return 'border-2 border-[#0284C7]'
-    case 'perfil':
-      return 'border-2 border-[#9CA3AF]'
-    default:
-      return 'border-2 border-[#1E3A8A]'
-  }
+  return obtenerBordeTarjetaHistorial(categoria)
 }
 
 // Formateador de texto de acción en dos líneas como en la imagen ("Ver" y "reporte" / "perfil")
@@ -327,43 +235,7 @@ const formatearAccionPartes = (accionTexto) => {
 
 // Formateador de fecha y hora exacta en 2 líneas como en la imagen
 const formatearFechaHoraPartes = (item) => {
-  if (item.fecha_linea1 && item.fecha_linea2) {
-    return { fecha: item.fecha_linea1, hora: item.fecha_linea2 }
-  }
-
-  const fechaStr = item.fecha_exacta_formato
-  const rawDate = item.fecha_exacta_raw
-
-  if (fechaStr && typeof fechaStr === 'string' && fechaStr.includes(' - ')) {
-    const partes = fechaStr.split(' - ')
-    return {
-      fecha: `${partes[0].trim()} -`,
-      hora: partes[1].trim()
-    }
-  }
-
-  const d = new Date(rawDate || fechaStr)
-  if (Number.isNaN(d.getTime())) {
-    return { fecha: fechaStr || '', hora: '' }
-  }
-
-  const meses = [
-    'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
-    'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'
-  ]
-  const dia = String(d.getDate()).padStart(2, '0')
-  const mes = meses[d.getMonth()]
-  const anio = d.getFullYear()
-  const fecha = `${dia} de ${mes} de ${anio} -`
-
-  let horas = d.getHours()
-  const minutos = String(d.getMinutes()).padStart(2, '0')
-  const segundos = String(d.getSeconds()).padStart(2, '0')
-  const ampm = horas >= 12 ? 'p.m.' : 'a.m.'
-  horas = horas % 12 || 12
-  const hora = `${String(horas).padStart(2, '0')}:${minutos}:${segundos} ${ampm}`
-
-  return { fecha, hora }
+  return formatearPartesFechaHora(item)
 }
 
 // Navegación directa hacia el módulo al hacer clic en un indicador (NO es filtro)
@@ -375,63 +247,16 @@ const ingresarASeccion = (ind) => {
 
 // Obtener descripción de la actividad (para informe final siempre muestra exactamente "Se ha enviado el informe final")
 const obtenerDescripcionItem = (item) => {
-  const txt = `${item?.titulo || ''} ${item?.descripcion || ''} ${item?.accion_texto || ''} ${item?.accion_url || ''}`
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-  if (txt.includes('informe final') || txt.includes('reporte final')) {
-    return 'Se ha enviado el informe final'
-  }
-  return item?.descripcion || ''
+  return obtenerDescripcionItemHistorial(item)
 }
 
 // Acción de navegación al hacer clic en "Ver reporte", "Ver perfil", etc.
 const ejecutarAccion = (item) => {
-  const titulo = (item.titulo || '').toLowerCase()
-  const descripcion = (item.descripcion || '').toLowerCase()
-  const url = (item.accion_url || '').toLowerCase()
-  const accion = (item.accion_texto || '').toLowerCase()
-  const categoria = (item.categoria || '').toLowerCase()
-
-  const textoCompleto = `${titulo} ${descripcion} ${url} ${accion} ${categoria}`
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-
-  // Detectar si la acción corresponde a un Informe Final
-  const esInformeFinal = textoCompleto.includes('informe final') ||
-    textoCompleto.includes('reporte final') ||
-    textoCompleto.includes('informe-final') ||
-    textoCompleto.includes('informe_final') ||
-    (textoCompleto.includes('final') && (textoCompleto.includes('informe') || textoCompleto.includes('reporte'))) ||
-    Number(item.progreso) === 100
-
-  if (esInformeFinal) {
-    localStorage.setItem('genesis_ver_informe_final', 'true')
-    let matchId = null
-    const m = url.match(/informe-final\/(\d+)/) || url.match(/reportes\/(\d+)/) || url.match(/(\d+)/) || descripcion.match(/(\d+)/)
-    if (m && m[1]) {
-      matchId = m[1]
-      localStorage.setItem('genesis_ver_informe_final_id', matchId)
-    }
-    emit('navegar', 'reportes', 'informe_final_detalle', matchId)
-    return
+  const resultado = clasificarAccionHistorial(item)
+  for (const [clave, valor] of Object.entries(resultado.storageUpdates)) {
+    localStorage.setItem(clave, valor)
   }
-
-  if (item.accion_url && item.accion_url.includes('reporte')) {
-    const match = item.accion_url.match(/reportes\/(\d+)/)
-    if (match && match[1]) {
-      localStorage.setItem('genesis_ver_reporte_id', match[1])
-      emit('navegar', 'reportes', 'detalle', match[1])
-    } else {
-      emit('navegar', 'reportes')
-    }
-  } else if (item.accion_url && (item.accion_url.includes('perfil') || item.accion_url.includes('cv'))) {
-    emit('navegar', item.accion_destino || 'perfil')
-  } else if (item.accion_destino) {
-    emit('navegar', item.accion_destino)
-  } else {
-    emit('navegar', 'reportes')
-  }
+  emit('navegar', ...resultado.navArgs)
 }
 
 // Seleccionar ordenamiento desde el menú "Filtrar"

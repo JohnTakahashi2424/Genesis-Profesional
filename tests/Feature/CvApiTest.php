@@ -5,12 +5,14 @@ namespace Tests\Feature;
 use Tests\TestCase;
 use App\Models\User;
 use App\Services\JwtService;
+use Illuminate\Support\Facades\Storage;
 
 class CvApiTest extends TestCase
 {
     protected function setUp(): void
     {
         parent::setUp();
+        Storage::fake('public');
         $this->artisan('migrate');
     }
     /**

@@ -127,13 +127,13 @@ class CvStorageService
 
         try {
             $user = User::find($usuarioId);
-            if ($user) {
+            if ($user !== null) {
                 $user->foto = $fotoUrl;
                 $user->foto_url = $fotoUrl;
                 $user->save();
             }
         } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::warning("No se pudo sincronizar avatar de usuario en CvStorageService", [
+            \Illuminate\Support\Facades\Log::warning('No se pudo sincronizar avatar de usuario en CvStorageService', [
                 'user_id' => $usuarioId,
                 'error' => $e->getMessage()
             ]);
