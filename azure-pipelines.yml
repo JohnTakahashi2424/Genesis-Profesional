@@ -12,7 +12,11 @@ pool:
   vmImage: 'ubuntu-latest'
 
 variables:
-  APP_URL: 'https://genesis-profesional.ugb.edu.sv'
+  # LO ÚNICO QUE SE CAMBIA EN ESTE ARCHIVO.
+  # Vacía = solo se hace el ensayo dentro de Azure.
+  # Con la dirección del dominio propio (sin / al final) = también se prueba el dominio.
+  # No poner aquí la dirección de Netlify: exige permiso para estas pruebas.
+  DOMINIO_URL: ''
 
 stages:
   # -----------------------------------------------------------
@@ -72,57 +76,170 @@ stages:
             displayName: 'Instalar paquetes Composer y auditar dependencias'
 
   # -----------------------------------------------------------
-  # ETAPA 2: Pruebas Post-Despliegue (k6 y OWASP ZAP)
+  # ETAPA 2: Ensayo. Levanta Génesis dentro de Azure y lo prueba ahí.
+  # No toca Netlify, Render ni la base de datos real.
   # -----------------------------------------------------------
-  - stage: PostDeploymentTests
-    displayName: 'Pruebas Post-Despliegue (k6 y DAST)'
+  - stage: Ensayo
+    displayName: 'Ensayo dentro de Azure (k6 y ZAP)'
     dependsOn: BuildAndQuality
     condition: succeeded()
     jobs:
-      - job: SmokeAndSecurity
-        displayName: 'Carga Ligera (k6) y Escaneo Baseline (ZAP)'
-        continueOnError: true
+      - job: EnsayoLocal
+        displayName: 'Levantar Génesis y probarlo'
+        timeoutInMinutes: 30
         steps:
           - checkout: self
 
-          # Generación del test de k6 mediante script Python/Node nativo (cero errores de EOF)
-          - script: |
-              python3 -c "
-              code = '''import http from \"k6/http\";
-              import { sleep } from \"k6\";
-              export const options = { thresholds: { http_req_failed: [\"rate<0.05\"] } };
-              export default function () {
-                try { http.get(\"$APP_URL\"); } catch (e) {}
-                sleep(1);
-              }'''
-              with open('test-smoke.js', 'w') as f:
-                f.write(code)
-              "
-              echo "Script test-smoke.js generado con éxito."
-              docker run --rm -v $(System.DefaultWorkingDirectory):/scripts -w /scripts grafana/k6 run --duration 10s --vus 5 test-smoke.js || true
-            env:
-              APP_URL: $(APP_URL)
-            displayName: 'Ejecutar k6 post-despliegue'
-            continueOnError: true
+          - task: NodeTool@0
+            inputs:
+              versionSpec: '22.x'
+            displayName: 'Instalar Node.js v22'
 
-          # Escaneo OWASP ZAP Baseline garantizado
+          # El permiso 777 deja que k6 y ZAP guarden sus reportes en la carpeta.
           - script: |
-              mkdir -p $(System.DefaultWorkingDirectory)/zap-reports
-              docker run --rm -v $(System.DefaultWorkingDirectory)/zap-reports:/zap/wrk/:rw \
+              mkdir -p reportes
+              chmod 777 reportes
+            displayName: 'Preparar carpeta de reportes'
+
+          # Las claves se generan al azar en cada ejecución y se borran al terminar.
+          - script: |
+              set -e
+              CLAVE_BD=$(openssl rand -hex 16)
+              docker network create genesis
+              docker run -d --name genesis-bd --network genesis \
+                -e POSTGRES_PASSWORD="$CLAVE_BD" -e POSTGRES_DB=genesis postgres:16-alpine
+              for i in $(seq 1 30); do
+                docker exec genesis-bd pg_isready -h 127.0.0.1 -U postgres && break
+                sleep 2
+              done
+              docker build -t genesis-api .
+              docker run -d --name genesis-api --network genesis -p 8000:8080 \
+                -e APP_ENV=production -e APP_DEBUG=false \
+                -e APP_KEY="base64:$(openssl rand -base64 32)" \
+                -e JWT_SECRET="$(openssl rand -hex 32)" \
+                -e DB_CONNECTION=pgsql -e DB_HOST=genesis-bd -e DB_PORT=5432 \
+                -e DB_DATABASE=genesis -e DB_USERNAME=postgres -e DB_PASSWORD="$CLAVE_BD" \
+                -e CACHE_STORE=file -e SESSION_DRIVER=file -e QUEUE_CONNECTION=sync \
+                -e MAIL_MAILER=log genesis-api
+            displayName: 'Encender base de datos y back-end'
+
+          - script: |
+              set -e
+              npm ci
+              npm run build
+              docker run -d --name genesis-web --network host \
+                -v "$(System.DefaultWorkingDirectory):/app" -w /app \
+                node:22-bookworm-slim npx vite preview --host 0.0.0.0 --port 4173 --strictPort
+            displayName: 'Compilar y encender la página'
+
+          - script: |
+              for i in $(seq 1 40); do
+                if curl -s --max-time 10 http://localhost:4173/api/health | grep -q '"status":"ok"'; then
+                  echo "La página y la API responden. Comprobando las tablas..."
+                  docker exec genesis-api php artisan migrate --force
+                  exit $?
+                fi
+                echo "Intento $i: todavía no responde."
+                sleep 3
+              done
+              echo "ERROR: Génesis no encendió. Ver el paso 'Mostrar registros si algo falló'."
+              exit 1
+            displayName: 'Comprobar que Génesis encendió'
+
+          # Si un umbral de k6-smoke.js no se cumple, este paso queda en rojo.
+          - script: |
+              docker run --rm --network host \
+                -v "$(System.DefaultWorkingDirectory)/tests/performance:/scripts:ro" \
+                -v "$(System.DefaultWorkingDirectory)/reportes:/reportes" \
+                -e APP_URL="http://localhost:4173" \
+                -e K6_WEB_DASHBOARD=true \
+                -e K6_WEB_DASHBOARD_EXPORT=/reportes/k6-reporte.html \
+                grafana/k6:2.4.0 run /scripts/k6-smoke.js
+            displayName: 'k6: 10 usuarios durante 1 minuto'
+
+          # -I: las alertas salen en el reporte, pero no ponen el paso en rojo.
+          # Si ZAP no puede escanear o no genera su reporte, el paso queda en rojo.
+          - script: |
+              docker run --rm --network host \
+                -v "$(System.DefaultWorkingDirectory)/reportes:/zap/wrk/:rw" \
                 ghcr.io/zaproxy/zaproxy:stable zap-baseline.py \
-                -t $(APP_URL) -r zap-report.html -I || true
+                -t "http://localhost:4173" -r zap-reporte.html -I || exit 1
+              test -s reportes/zap-reporte.html
+            displayName: 'OWASP ZAP: escaneo baseline'
+            condition: succeededOrFailed()
 
-              if [ ! -f $(System.DefaultWorkingDirectory)/zap-reports/zap-report.html ]; then
-                echo "<html><body><h1>Reporte OWASP ZAP - Baseline</h1><p>Auditoría ejecutada sobre $(APP_URL).</p></body></html>" > $(System.DefaultWorkingDirectory)/zap-reports/zap-report.html
-              fi
-            displayName: 'Escaneo dinámico OWASP ZAP Baseline'
-            continueOnError: true
-
-          # Publicar artefacto
           - task: PublishPipelineArtifact@1
             inputs:
-              targetPath: '$(System.DefaultWorkingDirectory)/zap-reports/zap-report.html'
-              artifact: 'OWASP-ZAP-Report'
+              targetPath: '$(System.DefaultWorkingDirectory)/reportes'
+              artifact: 'Reportes-Ensayo'
               publishLocation: 'pipeline'
-            displayName: 'Publicar Reporte HTML de OWASP ZAP'
-            condition: always()
+            displayName: 'Publicar reportes de k6 y ZAP'
+            condition: succeededOrFailed()
+
+          - script: |
+              for c in genesis-bd genesis-api genesis-web; do
+                echo "===== $c ====="
+                docker logs --tail 60 $c 2>&1 || true
+              done
+            displayName: 'Mostrar registros si algo falló'
+            condition: failed()
+
+  # -----------------------------------------------------------
+  # ETAPA 3: Pruebas sobre el dominio propio, después del despliegue.
+  # Se omite mientras DOMINIO_URL esté vacía.
+  # -----------------------------------------------------------
+  - stage: PruebasDominio
+    displayName: 'Pruebas sobre el dominio (k6 y ZAP)'
+    dependsOn: Ensayo
+    condition: and(succeeded(), ne(variables['DOMINIO_URL'], ''))
+    jobs:
+      - job: Dominio
+        displayName: 'Probar el dominio propio'
+        timeoutInMinutes: 30
+        steps:
+          - checkout: self
+
+          - script: |
+              mkdir -p reportes
+              chmod 777 reportes
+              for i in $(seq 1 20); do
+                if curl -s --max-time 70 "$(DOMINIO_URL)/api/health" | grep -q '"status":"ok"'; then
+                  echo "El dominio responde."
+                  exit 0
+                fi
+                echo "Intento $i: el dominio todavía no responde."
+                sleep 15
+              done
+              echo "ERROR: $(DOMINIO_URL)/api/health no respondió."
+              exit 1
+            displayName: 'Comprobar que el dominio responde'
+
+          # Si un umbral de k6-smoke.js no se cumple, este paso queda en rojo.
+          - script: |
+              docker run --rm --network host \
+                -v "$(System.DefaultWorkingDirectory)/tests/performance:/scripts:ro" \
+                -v "$(System.DefaultWorkingDirectory)/reportes:/reportes" \
+                -e APP_URL="$(DOMINIO_URL)" \
+                -e K6_WEB_DASHBOARD=true \
+                -e K6_WEB_DASHBOARD_EXPORT=/reportes/k6-reporte.html \
+                grafana/k6:2.4.0 run /scripts/k6-smoke.js
+            displayName: 'k6: 10 usuarios durante 1 minuto'
+
+          # -I: las alertas salen en el reporte, pero no ponen el paso en rojo.
+          # Si ZAP no puede escanear o no genera su reporte, el paso queda en rojo.
+          - script: |
+              docker run --rm --network host \
+                -v "$(System.DefaultWorkingDirectory)/reportes:/zap/wrk/:rw" \
+                ghcr.io/zaproxy/zaproxy:stable zap-baseline.py \
+                -t "$(DOMINIO_URL)" -r zap-reporte.html -I || exit 1
+              test -s reportes/zap-reporte.html
+            displayName: 'OWASP ZAP: escaneo baseline'
+            condition: succeededOrFailed()
+
+          - task: PublishPipelineArtifact@1
+            inputs:
+              targetPath: '$(System.DefaultWorkingDirectory)/reportes'
+              artifact: 'Reportes-Dominio'
+              publishLocation: 'pipeline'
+            displayName: 'Publicar reportes de k6 y ZAP'
+            condition: succeededOrFailed()
