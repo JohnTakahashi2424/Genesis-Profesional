@@ -1,7 +1,7 @@
-﻿# scripts/check-health.ps1
+# scripts/check-health.ps1
 # Script de diagnóstico para el equipo de desarrollo
 param(
-    [string]$RenderUrl = "https://genesis-profesional.onrender.com/api/health",
+    [string]$RenderUrl = "https://genesis-profesional-1.onrender.com/api/health",
     [string]$VercelUrl = "https://genesis-profesional-ugb.vercel.app/api/health"
 )
 

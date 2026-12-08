@@ -6,11 +6,11 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://genesis-profesional.onrender.com/api/:path*"
+      "destination": "https://genesis-profesional-1.onrender.com/api/:path*"
     },
     {
       "source": "/storage/:path*",
-      "destination": "https://genesis-profesional.onrender.com/api/storage/:path*"
+      "destination": "https://genesis-profesional-1.onrender.com/api/storage/:path*"
     },
     {
       "source": "/(.*)",

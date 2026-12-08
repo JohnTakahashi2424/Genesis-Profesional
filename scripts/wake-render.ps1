@@ -1,7 +1,7 @@
-﻿# scripts/wake-render.ps1
+# scripts/wake-render.ps1
 # Envia una senal de ping a Render para mitigar el Cold Start (50s) antes de realizar pruebas
 param(
-    [string]$Url = "https://genesis-profesional.onrender.com/api/health"
+    [string]$Url = "https://genesis-profesional-1.onrender.com/api/health"
 )
 
 Write-Host "⏰ Enviando senal de activacion a Render ($Url)..." -ForegroundColor Yellow

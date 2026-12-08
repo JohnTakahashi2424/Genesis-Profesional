@@ -8,7 +8,7 @@
   "variable": [
     {
       "key": "base_url",
-      "value": "https://genesis-profesional.onrender.com/api",
+      "value": "https://genesis-profesional-1.onrender.com/api",
       "type": "string",
       "description": "URL base del servidor Backend (o https://genesis-profesional-ugb.netlify.app/api)"
     },
