@@ -10,7 +10,7 @@ use OpenApi\Attributes as OA;
     description: 'API RESTful oficial de la plataforma Génesis Profesional para el Trabajo de Graduación Modalidad Pasantía (Facultad de Ciencia y Tecnología - Universidad Gerardo Barrios). Desarrollada con Laravel 12 y PostgreSQL.',
     contact: new OA\Contact(
         name: 'Equipo de Desarrollo Génesis Profesional',
-        email: 'soporte@genesisprofesional.ugb.edu.sv'
+        email: 'soporte@example.com'
     )
 )]
 #[OA\Server(
@@ -58,8 +58,8 @@ class SwaggerAnnotations
             content: new OA\JsonContent(
                 required: ['correo', 'contrasena'],
                 properties: [
-                    new OA\Property(property: 'correo', type: 'string', format: 'email', example: 'usss003024@ugb.edu.sv'),
-                    new OA\Property(property: 'contrasena', type: 'string', format: 'password', example: 'Password123#')
+                    new OA\Property(property: 'correo', type: 'string', format: 'email', example: 'estudiante@example.com'),
+                    new OA\Property(property: 'contrasena', type: 'string', format: 'password', example: '<contrasena>')
                 ]
             )
         ),
@@ -95,7 +95,7 @@ class SwaggerAnnotations
                 properties: [
                     new OA\Property(property: 'nombres', type: 'string', minLength: 2, maxLength: 50, example: 'Dallana Lucia'),
                     new OA\Property(property: 'apellidos', type: 'string', minLength: 2, maxLength: 50, example: 'Campos Garcia'),
-                    new OA\Property(property: 'correo', type: 'string', format: 'email', maxLength: 100, example: 'usss003024@ugb.edu.sv'),
+                    new OA\Property(property: 'correo', type: 'string', format: 'email', maxLength: 100, example: 'estudiante@example.com'),
                     new OA\Property(property: 'contrasena', type: 'string', format: 'password', minLength: 8, maxLength: 100, example: '********')
                 ]
             )
@@ -118,7 +118,7 @@ class SwaggerAnnotations
             content: new OA\JsonContent(
                 required: ['correo'],
                 properties: [
-                    new OA\Property(property: 'correo', type: 'string', format: 'email', example: 'usss003024@ugb.edu.sv')
+                    new OA\Property(property: 'correo', type: 'string', format: 'email', example: 'estudiante@example.com')
                 ]
             )
         ),
@@ -141,7 +141,7 @@ class SwaggerAnnotations
             content: new OA\JsonContent(
                 required: ['correo', 'codigo'],
                 properties: [
-                    new OA\Property(property: 'correo', type: 'string', format: 'email', example: 'usss003024@ugb.edu.sv'),
+                    new OA\Property(property: 'correo', type: 'string', format: 'email', example: 'estudiante@example.com'),
                     new OA\Property(property: 'codigo', type: 'string', example: '123456')
                 ]
             )
@@ -164,10 +164,10 @@ class SwaggerAnnotations
             content: new OA\JsonContent(
                 required: ['correo', 'codigo', 'contrasena', 'contrasena_confirmation'],
                 properties: [
-                    new OA\Property(property: 'correo', type: 'string', format: 'email', example: 'usss003024@ugb.edu.sv'),
+                    new OA\Property(property: 'correo', type: 'string', format: 'email', example: 'estudiante@example.com'),
                     new OA\Property(property: 'codigo', type: 'string', example: '123456'),
-                    new OA\Property(property: 'contrasena', type: 'string', format: 'password', example: 'NuevaPassword2026#'),
-                    new OA\Property(property: 'contrasena_confirmation', type: 'string', format: 'password', example: 'NuevaPassword2026#')
+                    new OA\Property(property: 'contrasena', type: 'string', format: 'password', example: '<nueva_contrasena>'),
+                    new OA\Property(property: 'contrasena_confirmation', type: 'string', format: 'password', example: '<nueva_contrasena>')
                 ]
             )
         ),

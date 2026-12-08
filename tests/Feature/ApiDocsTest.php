@@ -37,4 +37,31 @@ class ApiDocsTest extends TestCase
         $this->assertArrayNotHasKey('password', $propiedades);
         $this->assertArrayNotHasKey('password_confirmation', $propiedades);
     }
+
+    public function test_swagger_ui_y_docs_responden_en_entorno_no_productivo(): void
+    {
+        $this->get('/api-docs')->assertStatus(200);
+        $this->get('/api-docs/index.html')->assertStatus(200);
+    }
+
+    public function test_swagger_devuelve_404_cuando_esta_deshabilitado(): void
+    {
+        config(['l5-swagger.enabled' => false]);
+
+        $this->get('/api/docs')->assertStatus(404);
+        $this->get('/api/documentation')->assertStatus(404);
+        $this->get('/api-docs')->assertStatus(404);
+        $this->get('/api-docs/index.html')->assertStatus(404);
+    }
+
+    public function test_swagger_devuelve_404_en_produccion(): void
+    {
+        config(['l5-swagger.enabled' => true]);
+        $this->app->detectEnvironment(static fn (): string => 'production');
+
+        $this->get('/api/docs')->assertStatus(404);
+        $this->get('/api/documentation')->assertStatus(404);
+        $this->get('/api-docs')->assertStatus(404);
+        $this->get('/api-docs/index.html')->assertStatus(404);
+    }
 }

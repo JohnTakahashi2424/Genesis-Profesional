@@ -1,0 +1,60 @@
+#!/bin/sh
+set -e
+
+# 1. Bloquear archivos sensibles y subidas en storage antes de permitir el commit (permite eliminaciones)
+staged_files=$(git diff --cached --name-only --diff-filter=ACM)
+for file in $staged_files; do
+    case "$file" in
+        .env|.env.*|*/.env|*/.env.*)
+            case "$file" in
+                .env.example|*/.env.example) ;;
+                *)
+                    echo "BLOQUEADO: Intento de hacer commit de archivo de entorno sensible: $file" >&2
+                    exit 1
+                    ;;
+            esac
+            ;;
+        *.pem|*.key)
+            echo "BLOQUEADO: Intento de hacer commit de llave/certificado privado: $file" >&2
+            exit 1
+            ;;
+        storage/app/public/*|storage/app/private/*)
+            base_name="${file##*/}"
+            case "$base_name" in
+                .gitkeep|.gitignore) ;;
+                *)
+                    echo "BLOQUEADO: No se permiten archivos subidos en Git ($file). Solo .gitkeep y .gitignore." >&2
+                    exit 1
+                    ;;
+            esac
+            ;;
+    esac
+done
+
+# 2. Localizar gitleaks en PATH o rutas estándar (Linux/macOS/Windows)
+GITLEAKS_BIN=""
+if command -v gitleaks >/dev/null 2>&1; then
+    GITLEAKS_BIN=$(command -v gitleaks)
+elif [ -n "$LOCALAPPDATA" ]; then
+    LOCAL_BASE="$LOCALAPPDATA"
+    if command -v cygpath >/dev/null 2>&1; then
+        LOCAL_BASE=$(cygpath -u "$LOCALAPPDATA")
+    fi
+    if [ -x "$LOCAL_BASE/Microsoft/WinGet/Links/gitleaks.exe" ]; then
+        GITLEAKS_BIN="$LOCAL_BASE/Microsoft/WinGet/Links/gitleaks.exe"
+    else
+        for candidate in "$LOCAL_BASE"/Microsoft/WinGet/Packages/Gitleaks.Gitleaks_*/gitleaks.exe; do
+            if [ -x "$candidate" ]; then
+                GITLEAKS_BIN="$candidate"
+                break
+            fi
+        done
+    fi
+fi
+
+if [ -z "$GITLEAKS_BIN" ]; then
+    echo "ERROR: gitleaks no esta instalado o no se encontro en el sistema." >&2
+    exit 1
+fi
+
+"$GITLEAKS_BIN" git --pre-commit --staged --redact --verbose

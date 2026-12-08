@@ -23,11 +23,24 @@ class JwtService
      */
     private static function obtenerSecretKey(): string
     {
-        $key = config('app.key');
-        if (str_starts_with($key, 'base64:')) {
-            return base64_decode(substr($key, 7));
+        $secret = config('jwt.secret');
+        if (!is_string($secret) || trim($secret) === '') {
+            throw new \RuntimeException('La variable de entorno JWT_SECRET no está configurada.');
         }
-        return $key ?: 'GenesisProfesionalSecretKeyDefault123!';
+
+        if (str_starts_with($secret, 'base64:')) {
+            $decoded = base64_decode(substr($secret, 7), true);
+            if ($decoded === false) {
+                throw new \RuntimeException('JWT_SECRET tiene un formato base64 inválido.');
+            }
+            $secret = $decoded;
+        }
+
+        if (strlen($secret) < 32) {
+            throw new \RuntimeException('JWT_SECRET debe tener al menos 32 bytes.');
+        }
+
+        return $secret;
     }
 
     /**
@@ -39,7 +52,7 @@ class JwtService
      */
     public static function generarToken(User $user, ?int $ttlSegundos = null): string
     {
-        $ttl = $ttlSegundos ?? (int) env('JWT_TTL', 86400);
+        $ttl = $ttlSegundos ?? (int) config('jwt.ttl', 86400);
         $ahora = time();
 
         $payload = [

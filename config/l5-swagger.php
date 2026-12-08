@@ -2,6 +2,10 @@
 
 return [
     'default' => 'default',
+    'enabled' => filter_var(
+        env('L5_SWAGGER_ENABLED', env('APP_ENV', 'production') !== 'production'),
+        FILTER_VALIDATE_BOOLEAN
+    ),
     'documentations' => [
         'default' => [
             'api' => [
@@ -70,10 +74,10 @@ return [
              *   'api' => ['auth:sanctum'],
              */
             'middleware' => [
-                'api' => [],
-                'asset' => [],
-                'docs' => [],
-                'oauth2_callback' => [],
+                'api' => [\App\Http\Middleware\DeshabilitarSwaggerEnProduccion::class],
+                'asset' => [\App\Http\Middleware\DeshabilitarSwaggerEnProduccion::class],
+                'docs' => [\App\Http\Middleware\DeshabilitarSwaggerEnProduccion::class],
+                'oauth2_callback' => [\App\Http\Middleware\DeshabilitarSwaggerEnProduccion::class],
             ],
 
             /*
