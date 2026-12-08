@@ -21,10 +21,10 @@ jobs:
           extensions: mbstring, xml, ctype, iconv, intl, pdo_sqlite, sqlite3
           coverage: none
 
-      - name: Setup Node.js 20
+      - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
 
       - name: Install PHP dependencies
         run: composer install --no-interaction --prefer-dist --optimize-autoloader
@@ -34,7 +34,8 @@ jobs:
           APP_ENV: testing
           JWT_SECRET: testing-only-jwt-secret-ficticio-minimo-32-bytes
         run: |
-          export APP_KEY="base64:$(php -r 'echo base64_encode(random_bytes(32));')"
+          cp .env.example .env
+          php artisan key:generate --ansi
           php artisan test
 
       - name: Install Node dependencies and test frontend
