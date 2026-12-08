@@ -10,6 +10,7 @@ fi
 if [ -z "$JWT_SECRET" ]; then
     echo "ERROR FATAL: Falta la variable de entorno requerida JWT_SECRET." >&2
     exit 1
+<<<<<<< HEAD
 fi
 
 if [ "$APP_ENV" = "production" ]; then
@@ -21,6 +22,8 @@ if [ "$APP_ENV" = "production" ]; then
         echo "ERROR FATAL: Faltan variables de entorno requeridas en produccion:$missing_prod_vars" >&2
         exit 1
     fi
+=======
+>>>>>>> efd7445a51b61d8e3d96ba9346d30d22828c5b4b
 fi
 
 # Asignar DATABASE_URL a DB_URL si está presente en Render
