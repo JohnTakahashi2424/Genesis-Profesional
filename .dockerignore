@@ -2,9 +2,12 @@ node_modules
 .git
 .env
 .env.*
+.vercel
 scripts/
 tests/
 storage/*.key
+*.pem
+*.key
 .phpunit.result.cache
 *.sql
 *.log

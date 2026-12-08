@@ -5,7 +5,7 @@
         "description": "API RESTful oficial de la plataforma Génesis Profesional para el Trabajo de Graduación Modalidad Pasantía (Facultad de Ciencia y Tecnología - Universidad Gerardo Barrios). Desarrollada con Laravel 12 y PostgreSQL.",
         "contact": {
             "name": "Equipo de Desarrollo Génesis Profesional",
-            "email": "soporte@genesisprofesional.ugb.edu.sv"
+            "email": "soporte@example.com"
         },
         "version": "1.0.0"
     },
@@ -46,12 +46,12 @@
                                     "correo": {
                                         "type": "string",
                                         "format": "email",
-                                        "example": "usss003024@ugb.edu.sv"
+                                        "example": "estudiante@example.com"
                                     },
                                     "contrasena": {
                                         "type": "string",
                                         "format": "password",
-                                        "example": "Password123#"
+                                        "example": "<contrasena>"
                                     }
                                 },
                                 "type": "object"
@@ -130,7 +130,7 @@
                                     "correo": {
                                         "type": "string",
                                         "format": "email",
-                                        "example": "usss003024@ugb.edu.sv",
+                                        "example": "estudiante@example.com",
                                         "maxLength": 100
                                     },
                                     "contrasena": {
@@ -176,7 +176,7 @@
                                     "correo": {
                                         "type": "string",
                                         "format": "email",
-                                        "example": "usss003024@ugb.edu.sv"
+                                        "example": "estudiante@example.com"
                                     }
                                 },
                                 "type": "object"
@@ -218,7 +218,7 @@
                                     "correo": {
                                         "type": "string",
                                         "format": "email",
-                                        "example": "usss003024@ugb.edu.sv"
+                                        "example": "estudiante@example.com"
                                     },
                                     "codigo": {
                                         "type": "string",
@@ -263,7 +263,7 @@
                                     "correo": {
                                         "type": "string",
                                         "format": "email",
-                                        "example": "usss003024@ugb.edu.sv"
+                                        "example": "estudiante@example.com"
                                     },
                                     "codigo": {
                                         "type": "string",
@@ -272,12 +272,12 @@
                                     "contrasena": {
                                         "type": "string",
                                         "format": "password",
-                                        "example": "NuevaPassword2026#"
+                                        "example": "<nueva_contrasena>"
                                     },
                                     "contrasena_confirmation": {
                                         "type": "string",
                                         "format": "password",
-                                        "example": "NuevaPassword2026#"
+                                        "example": "<nueva_contrasena>"
                                     }
                                 },
                                 "type": "object"

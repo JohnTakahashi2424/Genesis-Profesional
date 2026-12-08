@@ -117,4 +117,51 @@ class JwtServiceTest extends TestCase
 
         $this->assertFalse(JwtService::invalidarToken($token));
     }
+
+    public function test_falla_si_falta_jwt_secret(): void
+    {
+        config(['jwt.secret' => '']);
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('JWT_SECRET');
+
+        JwtService::generarToken($this->crearUsuarioFicticio());
+    }
+
+    public function test_falla_si_jwt_secret_tiene_menos_de_32_bytes(): void
+    {
+        config(['jwt.secret' => 'clave-corta-123']); //gitleaks:allow
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('32 bytes');
+
+        JwtService::generarToken($this->crearUsuarioFicticio());
+    }
+
+    public function test_acepta_jwt_secret_en_formato_base64_valido(): void
+    {
+        config(['jwt.secret' => 'base64:' . base64_encode(str_repeat('a', 32))]);
+
+        $user = $this->crearUsuarioFicticio();
+        $token = JwtService::generarToken($user, 120);
+
+        Cache::shouldReceive('has')->once()->andReturn(false);
+        $payload = JwtService::validarToken($token);
+
+        $this->assertNotNull($payload);
+        $this->assertSame($user->id, $payload->sub);
+    }
+
+    public function test_validar_token_falla_si_falta_jwt_secret(): void
+    {
+        $token = JwtService::generarToken($this->crearUsuarioFicticio(), 120);
+        config(['jwt.secret' => null]);
+
+        Cache::shouldReceive('has')->once()->andReturn(false);
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('JWT_SECRET');
+
+        JwtService::validarToken($token);
+    }
 }
