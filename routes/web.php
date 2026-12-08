@@ -2,6 +2,24 @@
 
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\ServirArchivosController;
+use App\Http\Middleware\DeshabilitarSwaggerEnProduccion;
+
+// Documentación OpenAPI / Swagger UI (deshabilitada en producción)
+Route::middleware(DeshabilitarSwaggerEnProduccion::class)->group(function () {
+    $swaggerUi = static function () {
+        $swaggerPath = resource_path('views/swagger/index.html');
+        abort_unless(file_exists($swaggerPath), 404);
+
+        return response(
+            file_get_contents($swaggerPath),
+            200,
+            ['Content-Type' => 'text/html; charset=UTF-8']
+        );
+    };
+
+    Route::get('/api-docs', $swaggerUi);
+    Route::get('/api-docs/index.html', $swaggerUi);
+});
 
 // Rutas de diagnóstico exclusivas para entorno local
 if (app()->isLocal()) {

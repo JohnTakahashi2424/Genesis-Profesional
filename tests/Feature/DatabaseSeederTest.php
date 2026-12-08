@@ -59,17 +59,17 @@ class DatabaseSeederTest extends TestCase
     {
         $this->seed(DatabaseSeeder::class);
 
-        // 1. Verificar estudiantes creados
+        // 1. Verificar estudiantes ficticios creados
         $this->assertDatabaseHas('estudiantes', [
-            'codigo_estudiante' => 'USSS027724',
-            'nombres' => 'Emerson',
-            'apellidos' => 'Chavarria'
+            'codigo_estudiante' => 'TEST000001',
+            'nombres' => 'Estudiante Demo 01',
+            'apellidos' => 'Apellido Prueba 01',
         ]);
 
         $this->assertDatabaseHas('estudiantes', [
-            'codigo_estudiante' => 'USSS094524',
-            'nombres' => 'Steven',
-            'apellidos' => 'Campos'
+            'codigo_estudiante' => 'TEST000002',
+            'nombres' => 'Estudiante Demo 02',
+            'apellidos' => 'Apellido Prueba 02',
         ]);
 
         // 2. Verificar personal administrativo
@@ -93,5 +93,40 @@ class DatabaseSeederTest extends TestCase
         $this->assertNotNull($usuarioVice);
         $this->assertNotEmpty($usuarioVice->password);
         $this->assertTrue(str_starts_with($usuarioVice->password, '$2y$'));
+    }
+
+    public function test_estudiante_seeder_inserta_registros_ficticios_activos_e_inactivos(): void
+    {
+        $this->seed(\Database\Seeders\EstudianteSeeder::class);
+
+        $this->assertDatabaseHas('estudiantes', [
+            'codigo_estudiante' => 'TEST000101',
+            'es_estudiante_activo' => 1,
+        ]);
+
+        $this->assertDatabaseHas('estudiantes', [
+            'codigo_estudiante' => 'TEST000901',
+            'es_estudiante_activo' => 0,
+        ]);
+    }
+
+    public function test_database_seeder_falla_en_produccion(): void
+    {
+        $this->app->detectEnvironment(static fn (): string => 'production');
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('producción');
+
+        (new DatabaseSeeder())->run();
+    }
+
+    public function test_estudiante_seeder_falla_en_produccion(): void
+    {
+        $this->app->detectEnvironment(static fn (): string => 'production');
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('producción');
+
+        (new \Database\Seeders\EstudianteSeeder())->run();
     }
 }

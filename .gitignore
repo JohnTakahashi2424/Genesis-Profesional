@@ -13,6 +13,8 @@ dist-ssr/
 composer.phar
 .phpunit.result.cache
 /storage/*.key
+*.pem
+*.key
 
 # Logs
 npm-debug.log*
@@ -25,8 +27,9 @@ pnpm-debug.log*
 !.vscode/extensions.json
 !.vscode/settings.json
 
-# Netlify
+# Netlify / Vercel
 .netlify
+.vercel
 
 # API Collections locales
 *API Collection*

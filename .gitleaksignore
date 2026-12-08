@@ -1,0 +1,3 @@
+# Fingerprints exactos de hallazgos históricos ya rotados/eliminados (no ignorar por archivo ni por regla)
+574e56bde5435ca7084b1a50c6094d3e74d950d0:scripts/sync_from_render.ps1:database-connection-uri-with-password:8
+ec169a4c7c4a546b3a4431ac47f31548e8a5fb05:docker-entrypoint.sh:laravel-app-key-base64:7
