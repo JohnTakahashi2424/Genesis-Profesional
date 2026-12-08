@@ -12,6 +12,17 @@ if [ -z "$JWT_SECRET" ]; then
     exit 1
 fi
 
+if [ "$APP_ENV" = "production" ]; then
+    missing_prod_vars=""
+    [ -z "$MAIL_FROM_ADDRESS" ] && missing_prod_vars="$missing_prod_vars MAIL_FROM_ADDRESS"
+    [ -z "$FRONTEND_URL" ] && missing_prod_vars="$missing_prod_vars FRONTEND_URL"
+
+    if [ -n "$missing_prod_vars" ]; then
+        echo "ERROR FATAL: Faltan variables de entorno requeridas en produccion:$missing_prod_vars" >&2
+        exit 1
+    fi
+fi
+
 # Asignar DATABASE_URL a DB_URL si está presente en Render
 if [ -n "$DATABASE_URL" ] && [ -z "$DB_URL" ]; then
     export DB_URL="$DATABASE_URL"

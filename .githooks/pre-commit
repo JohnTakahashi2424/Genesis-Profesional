@@ -1,7 +1,7 @@
 #!/bin/sh
 set -e
 
-# 1. Bloquear archivos sensibles antes de permitir el commit
+# 1. Bloquear archivos sensibles y subidas en storage antes de permitir el commit (permite eliminaciones)
 staged_files=$(git diff --cached --name-only --diff-filter=ACM)
 for file in $staged_files; do
     case "$file" in
@@ -17,6 +17,16 @@ for file in $staged_files; do
         *.pem|*.key)
             echo "BLOQUEADO: Intento de hacer commit de llave/certificado privado: $file" >&2
             exit 1
+            ;;
+        storage/app/public/*|storage/app/private/*)
+            base_name="${file##*/}"
+            case "$base_name" in
+                .gitkeep|.gitignore) ;;
+                *)
+                    echo "BLOQUEADO: No se permiten archivos subidos en Git ($file). Solo .gitkeep y .gitignore." >&2
+                    exit 1
+                    ;;
+            esac
             ;;
     esac
 done
