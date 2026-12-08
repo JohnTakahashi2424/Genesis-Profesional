@@ -12,37 +12,22 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-<<<<<<< HEAD
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Setup PHP 8.2
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2 (2.40.0)
-=======
-        uses: actions/checkout@v4
-
-      - name: Setup PHP 8.2
-        uses: shivammathur/setup-php@v2
->>>>>>> efd7445a51b61d8e3d96ba9346d30d22828c5b4b
         with:
           php-version: "8.2"
           extensions: mbstring, xml, ctype, iconv, intl, pdo_sqlite, sqlite3
           coverage: none
 
       - name: Setup Node.js 22
-<<<<<<< HEAD
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-=======
-        uses: actions/setup-node@v4
->>>>>>> efd7445a51b61d8e3d96ba9346d30d22828c5b4b
         with:
           node-version: "22"
 
       - name: Install PHP dependencies
-<<<<<<< HEAD
         run: composer install --no-interaction --prefer-dist --optimize-autoloader --no-scripts
-=======
-        run: composer install --no-interaction --prefer-dist --optimize-autoloader
->>>>>>> efd7445a51b61d8e3d96ba9346d30d22828c5b4b
 
       - name: Run PHPUnit / Artisan tests
         env:
@@ -50,19 +35,12 @@ jobs:
           JWT_SECRET: testing-only-jwt-secret-ficticio-minimo-32-bytes
         run: |
           cp .env.example .env
-<<<<<<< HEAD
           php artisan package:discover --ansi
-=======
->>>>>>> efd7445a51b61d8e3d96ba9346d30d22828c5b4b
           php artisan key:generate --ansi
           php artisan test
 
       - name: Install Node dependencies and test frontend
         run: |
-<<<<<<< HEAD
           npm ci --ignore-scripts
-=======
-          npm ci || npm install
->>>>>>> efd7445a51b61d8e3d96ba9346d30d22828c5b4b
           npm run test:frontend
           npm run build
