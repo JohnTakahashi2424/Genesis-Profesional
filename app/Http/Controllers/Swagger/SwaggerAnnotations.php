@@ -18,7 +18,7 @@ use OpenApi\Attributes as OA;
     description: 'Servidor API Actual (Proxy Netlify / Local)'
 )]
 #[OA\Server(
-    url: 'https://genesis-profesional.onrender.com',
+    url: 'https://genesis-profesional-1.onrender.com',
     description: 'Servidor de Producción (Render)'
 )]
 #[OA\Server(
