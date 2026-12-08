@@ -30,8 +30,8 @@ class CodigoRecuperacionMail extends Mailable
      */
     public function envelope(): Envelope
     {
-        $fromAddress = env('MAIL_FROM_ADDRESS', 'noreply@ugb.edu.sv');
-        $fromName = env('MAIL_FROM_NAME', 'Génesis Profesional UGB');
+        $fromAddress = config('mail.from.address');
+        $fromName = config('mail.from.name');
 
         return new Envelope(
             from: new Address($fromAddress, $fromName),

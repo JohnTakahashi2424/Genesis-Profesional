@@ -1,16 +1,15 @@
 #!/bin/sh
 set -e
 
-# Validar que APP_KEY este configurada como variable de entorno en Render
+# Validar variables críticas requeridas (nunca imprimir valores)
 if [ -z "$APP_KEY" ]; then
-    echo "ERROR FATAL: APP_KEY no esta configurada como variable de entorno." >&2
-    echo "Configurala en Render: Dashboard -> Genesis-Profesional -> Environment -> APP_KEY" >&2
+    echo "ERROR FATAL: Falta la variable de entorno requerida APP_KEY." >&2
     exit 1
 fi
 
-# Validar JWT_SECRET si se usa autenticacion JWT
 if [ -z "$JWT_SECRET" ]; then
-    echo "ADVERTENCIA: JWT_SECRET no esta configurada. Si usas tokens JWT, configura esta variable en Render." >&2
+    echo "ERROR FATAL: Falta la variable de entorno requerida JWT_SECRET." >&2
+    exit 1
 fi
 
 # Asignar DATABASE_URL a DB_URL si está presente en Render
@@ -22,22 +21,40 @@ if [ -z "$DB_CONNECTION" ]; then
     export DB_CONNECTION=pgsql
 fi
 
-# Cachear configuración de Laravel
-echo "Caching Laravel configuration..."
-php artisan config:clear || true
-php artisan route:clear || true
+# Validar configuración completa de base de datos antes de iniciar
+if [ "$DB_CONNECTION" != "sqlite" ]; then
+    if [ -z "$DB_URL" ] && [ -z "$DATABASE_URL" ]; then
+        missing_db_vars=""
+        [ -z "$DB_HOST" ] && missing_db_vars="$missing_db_vars DB_HOST"
+        [ -z "$DB_DATABASE" ] && missing_db_vars="$missing_db_vars DB_DATABASE"
+        [ -z "$DB_USERNAME" ] && missing_db_vars="$missing_db_vars DB_USERNAME"
+        [ -z "$DB_PASSWORD" ] && missing_db_vars="$missing_db_vars DB_PASSWORD"
 
-# Ejecutar migraciones automáticas si hay conexión configurada
-if [ -n "$DB_URL" ] || [ -n "$DATABASE_URL" ] || [ -n "$DB_HOST" ]; then
-    echo "Running database migrations..."
-    if ! php artisan migrate --force; then
-        echo "ADVERTENCIA: Las migraciones fallaron - revisar logs de Render." >&2
+        if [ -n "$missing_db_vars" ]; then
+            echo "ERROR FATAL: Configuracion de base de datos incompleta. Define DATABASE_URL/DB_URL o faltan:$missing_db_vars" >&2
+            exit 1
+        fi
     fi
 fi
 
+# Limpiar cachés previas de configuración y rutas
+echo "Clearing Laravel configuration cache..."
+php artisan config:clear
+php artisan route:clear
+
+# Ejecutar migraciones obligatorias y detener el arranque si fallan
+echo "Running database migrations..."
+if ! php artisan migrate --force; then
+    echo "ERROR FATAL: Las migraciones de base de datos fallaron." >&2
+    exit 1
+fi
+
+# Generar documentación Swagger solo fuera de producción
+if [ "$APP_ENV" != "production" ]; then
+    php artisan l5-swagger:generate || true
+fi
+
 # Iniciar servidor Laravel en el puerto asignado por Render ($PORT)
-php artisan l5-swagger:generate || true
 PORT=${PORT:-8080}
 echo "Starting Laravel server on port $PORT..."
 exec php artisan serve --host=0.0.0.0 --port=$PORT
-

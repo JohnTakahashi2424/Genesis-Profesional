@@ -20,13 +20,13 @@ class BrevoMailService
      */
     public static function enviarCodigoRecuperacion(string $correoDestino, string $nombreDestino, string $codigo): array
     {
-        $apiKey = env('BREVO_API_KEY');
+        $apiKey = config('services.brevo.api_key');
 
         // 1. MÉTODO RECOMENDADO: API REST de Brevo vía HTTPS (Puerto 443)
         if (!empty($apiKey)) {
             try {
-                $remitenteEmail = env('MAIL_FROM_ADDRESS', 'eme9769@gmail.com');
-                $remitenteNombre = env('MAIL_FROM_NAME', 'Génesis Profesional');
+                $remitenteEmail = config('mail.from.address');
+                $remitenteNombre = config('mail.from.name');
 
                 $htmlContent = view('emails.codigo_recuperacion', [
                     'codigo' => $codigo,

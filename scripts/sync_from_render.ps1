@@ -39,11 +39,31 @@ try {
     
     if (Test-Path $tempFile) {
         Write-Host "2. Aplicando datos a PostgreSQL local (127.0.0.1:5432)..." -ForegroundColor Yellow
-        $localPass = if ($env:LOCAL_DB_PASSWORD) { $env:LOCAL_DB_PASSWORD } else { "admin" }
+        $localPass = $env:LOCAL_DB_PASSWORD
+        if (-not $localPass) {
+            $secureLocal = Read-Host "Ingresa la contraseña de PostgreSQL local (o define LOCAL_DB_PASSWORD)" -AsSecureString
+            if ($secureLocal) {
+                $localBstr = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureLocal)
+                try {
+                    $localPass = [System.Runtime.InteropServices.Marshal]::PtrToStringAuto($localBstr)
+                } finally {
+                    [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($localBstr)
+                }
+            }
+        }
+
+        if (-not $localPass) {
+            Write-Error "Operación cancelada: No se proporcionó LOCAL_DB_PASSWORD."
+            exit 1
+        }
+
         $env:PGPASSWORD = $localPass
-        & $psql -h 127.0.0.1 -U postgres -d genesis_profesional_db -f $tempFile | Out-Null
-        Remove-Item Env:\PGPASSWORD -ErrorAction SilentlyContinue
-        
+        try {
+            & $psql -h 127.0.0.1 -U postgres -d genesis_profesional_db -f $tempFile | Out-Null
+        } finally {
+            Remove-Item Env:\PGPASSWORD -ErrorAction SilentlyContinue
+        }
+
         Write-Host "Sincronizacion completada con exito sin borrar nada!" -ForegroundColor Green
     }
 } catch {
