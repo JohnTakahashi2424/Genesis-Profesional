@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Estudiante;
 use App\Models\InformeFinal;
 use App\Models\User;
 use App\Services\JwtService;
@@ -22,10 +23,20 @@ class UrlValidationSecurityTest extends TestCase
 
     private function crearUsuarioAutenticado(): array
     {
+        $correo = 'carlos.mendez' . uniqid() . '@ugb.edu.sv';
+        Estudiante::create([
+            'codigo_estudiante' => explode('@', $correo)[0],
+            'nombres' => 'Carlos',
+            'apellidos' => 'Mendez',
+            'correo_principal' => $correo,
+            'correo_secundario' => $correo,
+            'es_estudiante_activo' => true,
+        ]);
+
         $user = User::create([
             'nombres' => 'Carlos',
             'apellidos' => 'Mendez',
-            'correo_institucional' => 'carlos.mendez' . uniqid() . '@ugb.edu.sv',
+            'correo_institucional' => $correo,
             'password' => bcrypt('Secret123*'),
             'rol' => 'estudiante',
             'estado' => 'activo',

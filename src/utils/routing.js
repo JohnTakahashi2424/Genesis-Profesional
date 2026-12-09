@@ -9,6 +9,22 @@ const PREFIJOS_PANEL = [
 
 const RUTAS_AUTENTICADO_REDIRIGIR = new Set(['/login', '/registro', '/', ''])
 
+const ROLES_ADMINISTRATIVOS = new Set(['supervisor', 'vice_decano'])
+const ROLES_PERMITIDOS = new Set(['estudiante', 'pasante', 'supervisor', 'vice_decano'])
+
+export const normalizarRolUsuario = (rol) => String(rol || '').trim().toLowerCase()
+
+export const esRolAdministrativo = (rol) => ROLES_ADMINISTRATIVOS.has(normalizarRolUsuario(rol))
+
+export const resolverRutaPorRol = (rol) => {
+  const r = normalizarRolUsuario(rol)
+  if (!r) return '/pasante'
+  if (r === 'supervisor') return '/supervisor'
+  if (r === 'vice_decano') return '/vicedecano'
+  if (r === 'estudiante' || r === 'pasante') return '/pasante'
+  return '/'
+}
+
 const RUTAS_MODALES = {
   '/login': { mostrarLogin: true, mostrarRegistro: false, mostrarRecuperar: false },
   '/registro': { mostrarLogin: false, mostrarRegistro: true, mostrarRecuperar: false },
@@ -21,6 +37,9 @@ const TABS_LANDING = ['/empresas', '/areas', '/requisitos', '/alcance']
 
 const ITEMS_PANEL = [
   { patrones: ['/perfil'], item: 'perfil' },
+  { patrones: ['/estudiantes'], item: 'estudiantes' },
+  { patrones: ['/progreso'], item: 'progreso' },
+  { patrones: ['/asignaciones'], item: 'asignaciones' },
   { patrones: ['/portafolio'], item: 'portafolio' },
   { patrones: ['/reportes', '/reporte'], item: 'reportes' },
   { patrones: ['/historial'], item: 'historial' },
@@ -30,7 +49,7 @@ const ITEMS_PANEL = [
   { patrones: ['/cv'], item: 'cv' }
 ]
 
-const BASES_PANEL = ['/estudiante', '/pasante', '/panel-pasante']
+const BASES_PANEL = ['/supervisor', '/vicedecano', '/estudiante', '/pasante', '/panel-pasante']
 
 const crearEstadoPanel = (replacePath = null) => ({
   vistaActual: 'panel',
@@ -41,14 +60,39 @@ const crearEstadoPanel = (replacePath = null) => ({
   replacePath
 })
 
-export const resolverEstadoRuta = (pathname, isAuthenticated) => {
+const rutaCorrespondeARol = (path, rol) => {
+  const rolNorm = normalizarRolUsuario(rol)
+  if (!rolNorm) return true
+  if (rolNorm === 'supervisor') return path.startsWith('/supervisor')
+  if (rolNorm === 'vice_decano') return path.startsWith('/vicedecano')
+  return !path.startsWith('/supervisor') && !path.startsWith('/vicedecano')
+}
+
+export const resolverEstadoRuta = (pathname, isAuthenticated, rolUsuario = null) => {
   const path = String(pathname || '').toLowerCase()
+  const rolNorm = normalizarRolUsuario(rolUsuario)
+  const rolValido = !rolNorm || ROLES_PERMITIDOS.has(rolNorm)
+  const rutaDestinoRol = resolverRutaPorRol(rolUsuario)
+
+  if (isAuthenticated && !rolValido) {
+    return {
+      vistaActual: 'landing',
+      mostrarLogin: false,
+      mostrarRegistro: false,
+      mostrarRecuperar: false,
+      tabLandingActual: 'inicio',
+      replacePath: PREFIJOS_PANEL.some(prefijo => path.includes(prefijo)) ? '/' : null
+    }
+  }
 
   if (isAuthenticated && RUTAS_AUTENTICADO_REDIRIGIR.has(path)) {
-    return crearEstadoPanel(pathname !== '/pasante' ? '/pasante' : null)
+    return crearEstadoPanel(path !== rutaDestinoRol ? rutaDestinoRol : null)
   }
 
   if (PREFIJOS_PANEL.some(prefijo => path.includes(prefijo))) {
+    if (isAuthenticated && rolUsuario && !rutaCorrespondeARol(path, rolUsuario)) {
+      return crearEstadoPanel(rutaDestinoRol)
+    }
     return crearEstadoPanel()
   }
 
@@ -69,13 +113,13 @@ export const resolverEstadoRuta = (pathname, isAuthenticated) => {
 }
 
 export const mapPathToItem = (path) => {
-  const pathStr = String(path || '')
+  const pathStr = String(path || '').trim().toLowerCase()
   const match = ITEMS_PANEL.find(entry => entry.patrones.some(p => pathStr.includes(p)))
   return match ? match.item : 'inicio'
 }
 
 export const resolverBasePathPanel = (currentPath) => {
-  const pathStr = String(currentPath || '')
+  const pathStr = String(currentPath || '').trim().toLowerCase()
   return BASES_PANEL.find(base => pathStr.includes(base)) || '/pasante'
 }
 

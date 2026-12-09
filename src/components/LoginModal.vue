@@ -3,6 +3,7 @@ import { ref, watch } from 'vue'
 import authService from '../services/authService'
 import {
   esCorreoSintaxisValida,
+  esCorreoInstitucionalUgb,
   validarCamposLogin,
   resolverErrorLogin
 } from '../utils/authForms'
@@ -33,7 +34,7 @@ watch(() => form.value.correo, (nuevoCorreo) => {
     errorCorreo.value = 'El formato del correo institucional es inválido.'
     return
   }
-  errorCorreo.value = correoLimpio.endsWith('@ugb.edu.sv')
+  errorCorreo.value = esCorreoInstitucionalUgb(correoLimpio)
     ? ''
     : 'El correo debe pertenecer al dominio institucional (@ugb.edu.sv)'
 })

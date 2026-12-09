@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Estudiante;
 use App\Models\Reporte;
 use App\Models\User;
 use App\Services\JwtService;
@@ -19,10 +20,20 @@ class ReporteEvidenciasDestroyTest extends TestCase
 
     public function test_destroy_elimina_archivos_de_evidencias_en_storage_y_respeta_otras_rutas(): void
     {
+        $correo = 'carlos.ruiz' . bin2hex(random_bytes(4)) . '@ugb.edu.sv';
+        Estudiante::create([
+            'codigo_estudiante' => explode('@', $correo)[0],
+            'nombres' => 'Carlos',
+            'apellidos' => 'Ruiz',
+            'correo_principal' => $correo,
+            'correo_secundario' => $correo,
+            'es_estudiante_activo' => true,
+        ]);
+
         $usuario = User::create([
             'nombres' => 'Carlos',
             'apellidos' => 'Ruiz',
-            'correo_institucional' => 'carlos.ruiz' . bin2hex(random_bytes(4)) . '@ugb.edu.sv',
+            'correo_institucional' => $correo,
             'password' => bcrypt('Secret123*'),
             'rol' => 'estudiante',
             'estado' => 'activo',

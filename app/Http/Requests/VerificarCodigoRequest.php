@@ -27,6 +27,7 @@ class VerificarCodigoRequest extends FormRequest
                 'string',
                 'email',
                 'max:100',
+                'regex:/^[a-zA-Z0-9._%+-]+@ugb\.edu\.sv$/i',
             ],
             'codigo' => [
                 'required',
@@ -45,6 +46,7 @@ class VerificarCodigoRequest extends FormRequest
         return [
             'correo.required' => 'El correo institucional es obligatorio.',
             'correo.email' => 'El correo electrónico debe tener un formato válido.',
+            'correo.regex' => 'El correo debe pertenecer al dominio institucional (@ugb.edu.sv).',
             'codigo.required' => 'Debe ingresar el código de verificación.',
             'codigo.size' => 'El código de verificación debe contener exactamente 6 dígitos.',
             'codigo.regex' => 'El código solo debe contener números.',

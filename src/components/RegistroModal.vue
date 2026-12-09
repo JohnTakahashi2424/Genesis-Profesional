@@ -289,9 +289,10 @@ const continuarAPaso2 = async () => {
 
   if (!validarPaso1Secuencial()) return
 
+  const correoLimpio = form.value.correo.trim().toLowerCase()
   loading.value = true
   try {
-    const res = await authService.verificarCorreo(form.value.correo.trim().toLowerCase())
+    const res = await authService.verificarCorreo(correoLimpio)
     if (res && res.disponible) {
       errores.value.correo = ''
       estadoFlujo.value = 2

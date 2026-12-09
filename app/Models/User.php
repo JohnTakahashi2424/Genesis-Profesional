@@ -46,6 +46,8 @@ class User extends Authenticatable
     {
         return [
             'password' => 'hashed',
+            'email_verificado_at' => 'datetime',
+            'password_cambiada_at' => 'datetime',
         ];
     }
 
@@ -95,5 +97,13 @@ class User extends Authenticatable
     public function portafolios()
     {
         return $this->hasMany(Portafolio::class, 'usuario_id', 'id');
+    }
+
+    /**
+     * Relación con el registro de personal administrativo del usuario.
+     */
+    public function personalAdministrativo()
+    {
+        return $this->hasOne(PersonalAdministrativo::class, 'user_id', 'id');
     }
 }

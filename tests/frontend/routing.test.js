@@ -4,7 +4,9 @@ import {
   resolverEstadoRuta,
   mapPathToItem,
   resolverBasePathPanel,
-  resolverNavegacionPanel
+  resolverNavegacionPanel,
+  resolverRutaPorRol,
+  esRolAdministrativo
 } from '../../src/utils/routing.js'
 
 describe('routing helpers (App.vue y PasantePanel.vue)', () => {
@@ -85,5 +87,48 @@ describe('routing helpers (App.vue y PasantePanel.vue)', () => {
     assert.equal(detalleRep.reportesVistaInicial, 'detalle')
     assert.equal(detalleRep.reportesDetalleId, '42')
     assert.equal(detalleRep.targetPath, '/estudiante/reportes')
+  })
+
+  it('redirige y resuelve rutas por rol para supervisor y vice_decano', () => {
+    assert.equal(esRolAdministrativo('supervisor'), true)
+    assert.equal(esRolAdministrativo('vice_decano'), true)
+    assert.equal(esRolAdministrativo('estudiante'), false)
+    assert.equal(resolverRutaPorRol('supervisor'), '/supervisor')
+    assert.equal(resolverRutaPorRol('vice_decano'), '/vicedecano')
+    assert.equal(resolverRutaPorRol('pasante'), '/pasante')
+
+    assert.equal(resolverEstadoRuta('/login', true, 'supervisor').replacePath, '/supervisor')
+    assert.equal(resolverEstadoRuta('/login', true, 'vice_decano').replacePath, '/vicedecano')
+    assert.equal(resolverEstadoRuta('/pasante', true, 'supervisor').replacePath, '/supervisor')
+    assert.equal(resolverEstadoRuta('/supervisor', true, 'vice_decano').replacePath, '/vicedecano')
+    assert.equal(resolverEstadoRuta('/supervisor', true, 'estudiante').replacePath, '/pasante')
+    assert.equal(resolverEstadoRuta('/supervisor', true, 'supervisor').replacePath, null)
+    assert.equal(resolverBasePathPanel('/supervisor/perfil'), '/supervisor')
+    assert.equal(resolverBasePathPanel('/vicedecano/perfil'), '/vicedecano')
+
+    // Solo tres roles válidos; admin o desconocido sin acceso a paneles
+    assert.equal(esRolAdministrativo('admin'), false)
+    assert.equal(esRolAdministrativo('administrador'), false)
+    assert.equal(resolverRutaPorRol('admin'), '/')
+    assert.equal(resolverEstadoRuta('/supervisor', true, 'admin').vistaActual, 'landing')
+    assert.equal(resolverEstadoRuta('/supervisor', true, 'admin').replacePath, '/')
+    assert.equal(resolverEstadoRuta('/login', true, 'desconocido').vistaActual, 'landing')
+  })
+
+  it('resuelve rutas directas de progreso y reportes para supervisor y vice_decano', () => {
+    for (const [ruta, rol, itemEsperado, targetEsperado] of [
+      ['/supervisor/progreso', 'supervisor', 'progreso', '/supervisor/progreso'],
+      ['/supervisor/reportes', 'supervisor', 'reportes', '/supervisor/reportes'],
+      ['/SUPERVISOR/Progreso', 'supervisor', 'progreso', '/supervisor/progreso'],
+      ['/vicedecano/progreso', 'vice_decano', 'progreso', '/vicedecano/progreso'],
+      ['/vicedecano/reportes', 'vice_decano', 'reportes', '/vicedecano/reportes']
+    ]) {
+      const estado = resolverEstadoRuta(ruta, true, rol)
+      assert.equal(estado.vistaActual, 'panel')
+      assert.equal(estado.replacePath, null)
+      assert.equal(mapPathToItem(ruta), itemEsperado)
+      const nav = resolverNavegacionPanel({ item: itemEsperado, currentPath: ruta })
+      assert.equal(nav.targetPath, targetEsperado)
+    }
   })
 })

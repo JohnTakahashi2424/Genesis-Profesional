@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Pasante extends Model
 {
@@ -69,5 +70,31 @@ class Pasante extends Model
     public function informesFinales(): HasMany
     {
         return $this->hasMany(InformeFinal::class, 'pasante_id', 'id');
+    }
+
+    /**
+     * Currículum vitae asociado al usuario pasante.
+     */
+    public function curriculumVitae(): HasOne
+    {
+        return $this->hasOne(CurriculumVitae::class, 'usuario_id', 'user_id');
+    }
+
+    /**
+     * Historial de asignaciones de supervisión del pasante.
+     */
+    public function asignacionesSupervision(): HasMany
+    {
+        return $this->hasMany(AsignacionSupervision::class, 'pasante_id', 'id');
+    }
+
+    /**
+     * Asignación de supervisión actualmente activa.
+     */
+    public function asignacionActiva(): HasOne
+    {
+        return $this->hasOne(AsignacionSupervision::class, 'pasante_id', 'id')
+            ->where('estado', 'activa')
+            ->latest('id');
     }
 }

@@ -1,14 +1,19 @@
 const REGEX_EMAIL_BASICO = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/
-const DOMINIO_INSTITUCIONAL = '@ugb.edu.sv'
+const REGEX_CORREO_INSTITUCIONAL = /^[a-zA-Z0-9._%+-]+@ugb\.edu\.sv$/i
 
 export const esCorreoSintaxisValida = (correoLimpio) => {
   return correoLimpio.length <= 254 && REGEX_EMAIL_BASICO.test(correoLimpio)
 }
 
+export const esCorreoInstitucionalUgb = (correo) => {
+  const correoLimpio = String(correo || '').trim().toLowerCase()
+  return correoLimpio.length <= 254 && REGEX_CORREO_INSTITUCIONAL.test(correoLimpio)
+}
+
 const validarFormatoCorreoLogin = (correoLimpio) => {
   if (!correoLimpio) return 'Debe completar todos los campos para continuar'
   if (!esCorreoSintaxisValida(correoLimpio)) return 'El formato del correo institucional es inválido.'
-  if (!correoLimpio.endsWith(DOMINIO_INSTITUCIONAL)) {
+  if (!esCorreoInstitucionalUgb(correoLimpio)) {
     return 'El correo debe pertenecer al dominio institucional (@ugb.edu.sv)'
   }
   return ''
@@ -88,7 +93,7 @@ export const resolverErrorLogin = (err, formState = {}) => {
 export const diagnosticarCorreoRegistro = (correoLimpio) => {
   if (!correoLimpio) return 'Este campo es requerido'
   if (!esCorreoSintaxisValida(correoLimpio)) return 'Ingrese un correo electrónico válido'
-  if (!correoLimpio.endsWith(DOMINIO_INSTITUCIONAL)) {
+  if (!esCorreoInstitucionalUgb(correoLimpio)) {
     return 'El correo debe pertenecer al dominio institucional (@ugb.edu.sv)'
   }
   return ''

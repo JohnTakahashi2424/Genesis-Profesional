@@ -53,7 +53,7 @@ class JwtService
     public static function generarToken(User $user, ?int $ttlSegundos = null): string
     {
         $ttl = $ttlSegundos ?? (int) config('jwt.ttl', 86400);
-        $ahora = time();
+        $ahora = now()->timestamp;
 
         $payload = [
             'iss' => config('app.url', 'http://localhost'),
@@ -108,7 +108,7 @@ class JwtService
 
         $payload = self::validarToken($token);
         if ($payload !== null && isset($payload->exp)) {
-            $ttlRestante = max(60, (int) $payload->exp - time());
+            $ttlRestante = max(60, (int) $payload->exp - now()->timestamp);
         } else {
             // Token expirado o no decodificable: mantenerlo en lista negra 1 hora (3600 s)
             $ttlRestante = 3600;

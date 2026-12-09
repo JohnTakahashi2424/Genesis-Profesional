@@ -3,9 +3,12 @@
 namespace Tests\Feature;
 
 use App\Models\CurriculumVitae;
+use App\Models\Estudiante;
 use App\Models\HistorialProgreso;
 use App\Models\InformeFinal;
 use App\Models\Notificacion;
+use App\Models\Pasante;
+use App\Models\PersonalAdministrativo;
 use App\Models\Portafolio;
 use App\Models\Reporte;
 use App\Models\User;
@@ -28,29 +31,57 @@ class IdorAuthorizationAuditTest extends TestCase
         Storage::fake('public');
         $this->artisan('migrate');
 
+        $correoA = 'alice.owner' . uniqid() . '@ugb.edu.sv';
+        Estudiante::create([
+            'codigo_estudiante' => explode('@', $correoA)[0],
+            'nombres' => 'Alice',
+            'apellidos' => 'Owner',
+            'correo_principal' => $correoA,
+            'correo_secundario' => $correoA,
+            'es_estudiante_activo' => true,
+        ]);
         $this->usuarioA = User::create([
             'nombres' => 'Alice',
             'apellidos' => 'Owner',
-            'correo_institucional' => 'alice.owner' . uniqid() . '@ugb.edu.sv',
+            'correo_institucional' => $correoA,
             'password' => bcrypt('Secret123*'),
             'rol' => 'estudiante',
             'estado' => 'activo',
         ]);
 
+        $correoB = 'bob.attacker' . uniqid() . '@ugb.edu.sv';
+        Estudiante::create([
+            'codigo_estudiante' => explode('@', $correoB)[0],
+            'nombres' => 'Bob',
+            'apellidos' => 'Attacker',
+            'correo_principal' => $correoB,
+            'correo_secundario' => $correoB,
+            'es_estudiante_activo' => true,
+        ]);
         $this->usuarioB = User::create([
             'nombres' => 'Bob',
             'apellidos' => 'Attacker',
-            'correo_institucional' => 'bob.attacker' . uniqid() . '@ugb.edu.sv',
+            'correo_institucional' => $correoB,
             'password' => bcrypt('Secret123*'),
             'rol' => 'estudiante',
             'estado' => 'activo',
         ]);
 
+        $correoSup = 'carlos.sup' . uniqid() . '@ugb.edu.sv';
         $this->supervisor = User::create([
             'nombres' => 'Carlos',
             'apellidos' => 'Supervisor',
-            'correo_institucional' => 'carlos.sup' . uniqid() . '@ugb.edu.sv',
+            'correo_institucional' => $correoSup,
             'password' => bcrypt('Secret123*'),
+            'rol' => 'supervisor',
+            'estado' => 'activo',
+        ]);
+        PersonalAdministrativo::create([
+            'user_id' => $this->supervisor->id,
+            'nombres' => 'Carlos',
+            'apellidos' => 'Supervisor',
+            'correo_institucional' => $correoSup,
+            'cargo' => 'supervisor',
             'rol' => 'supervisor',
             'estado' => 'activo',
         ]);
@@ -58,6 +89,15 @@ class IdorAuthorizationAuditTest extends TestCase
         $this->headersA = ['Authorization' => 'Bearer ' . JwtService::generarToken($this->usuarioA)];
         $this->headersB = ['Authorization' => 'Bearer ' . JwtService::generarToken($this->usuarioB)];
         $this->headersSupervisor = ['Authorization' => 'Bearer ' . JwtService::generarToken($this->supervisor)];
+
+        // Asignar usuarioA (pero no usuarioB) a este supervisor según la regla central de acceso
+        Pasante::create([
+            'user_id' => $this->usuarioA->id,
+            'supervisor_id' => $this->supervisor->id,
+            'area' => 'Sistemas',
+            'tipo_pasantia' => 'interna',
+            'estado' => 'en_proceso',
+        ]);
     }
 
     private function crearInformeDeA(): InformeFinal

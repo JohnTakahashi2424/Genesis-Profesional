@@ -26,6 +26,19 @@ describe('authForms helpers (LoginModal, RegistroModal, RecuperarPasswordModal)'
     assert.equal(dominio.valido, false)
     assert.equal(dominio.errorCorreo, 'El correo debe pertenecer al dominio institucional (@ugb.edu.sv)')
 
+    const subdominio = validarCamposLogin('test@sub.ugb.edu.sv', 'Clave123!')
+    assert.equal(subdominio.valido, false)
+    assert.equal(subdominio.errorCorreo, 'El correo debe pertenecer al dominio institucional (@ugb.edu.sv)')
+
+    const variante = validarCamposLogin('test@ugb.edu.sv.com', 'Clave123!')
+    assert.equal(variante.valido, false)
+    assert.equal(variante.errorCorreo, 'El correo debe pertenecer al dominio institucional (@ugb.edu.sv)')
+
+    assert.equal(
+      diagnosticarCorreoRegistro('test@sub.ugb.edu.sv'),
+      'El correo debe pertenecer al dominio institucional (@ugb.edu.sv)'
+    )
+
     const ok = validarCamposLogin('  ESTU@ugb.edu.sv ', 'Clave123!')
     assert.equal(ok.valido, true)
     assert.equal(ok.correoLimpio, 'estu@ugb.edu.sv')

@@ -11,6 +11,7 @@ use App\Http\Controllers\NotificacionController;
 use App\Http\Controllers\InformeFinalController;
 use App\Http\Controllers\PortafolioController;
 use App\Http\Controllers\ServirArchivosController;
+use App\Http\Controllers\SupervisionController;
 
 /*
 |--------------------------------------------------------------------------
@@ -23,26 +24,39 @@ use App\Http\Controllers\ServirArchivosController;
 */
 
 Route::prefix('auth')->group(function () {
-    // Registro de usuarios comprobando padrón de estudiantes
-    Route::post('/registro', [AuthController::class, 'registro'])->name('api.auth.registro');
+    // Registro de usuarios comprobando padrón de estudiantes y personal activo
+    Route::post('/registro', [AuthController::class, 'registro'])
+        ->name('api.auth.registro');
 
     // Verificación preliminar de correo institucional
-    Route::post('/verificar-correo', [AuthController::class, 'verificarCorreo'])->name('api.auth.verificar_correo');
+    Route::post('/verificar-correo', [AuthController::class, 'verificarCorreo'])
+        ->middleware('throttle:auth-verificar-correo')
+        ->name('api.auth.verificar_correo');
 
-    // Inicio de sesión con protección contra enumeración de usuarios
-    Route::post('/login', [AuthController::class, 'login'])->name('api.auth.login');
+    // Inicio de sesión con protección contra enumeración y fuerza bruta
+    Route::post('/login', [AuthController::class, 'login'])
+        ->middleware('throttle:auth-login')
+        ->name('api.auth.login');
 
     // Verificación preliminar de correo para recuperación
-    Route::post('/verificar-correo-recuperacion', [RecuperacionPasswordController::class, 'verificarCorreoRecuperacion'])->name('api.auth.verificar_correo_recuperacion');
+    Route::post('/verificar-correo-recuperacion', [RecuperacionPasswordController::class, 'verificarCorreoRecuperacion'])
+        ->middleware('throttle:auth-verificar-correo')
+        ->name('api.auth.verificar_correo_recuperacion');
 
-    // Recuperación de contraseña: envío de código vía Brevo SMTP
-    Route::post('/enviar-codigo', [RecuperacionPasswordController::class, 'enviarCodigo'])->name('api.auth.enviar_codigo');
+    // Recuperación de contraseña: envío de código
+    Route::post('/enviar-codigo', [RecuperacionPasswordController::class, 'enviarCodigo'])
+        ->middleware('throttle:auth-enviar-codigo')
+        ->name('api.auth.enviar_codigo');
 
     // Recuperación de contraseña: comprobación del código de 6 dígitos
-    Route::post('/verificar-codigo', [RecuperacionPasswordController::class, 'verificarCodigo'])->name('api.auth.verificar_codigo');
+    Route::post('/verificar-codigo', [RecuperacionPasswordController::class, 'verificarCodigo'])
+        ->middleware('throttle:auth-codigo-accion')
+        ->name('api.auth.verificar_codigo');
 
     // Recuperación de contraseña: cambio seguro de contraseña
-    Route::post('/recuperar', [RecuperacionPasswordController::class, 'recuperar'])->name('api.auth.recuperar');
+    Route::post('/recuperar', [RecuperacionPasswordController::class, 'recuperar'])
+        ->middleware('throttle:auth-codigo-accion')
+        ->name('api.auth.recuperar');
 });
 
 // Rutas protegidas mediante autenticación JWT
@@ -108,6 +122,22 @@ Route::middleware('jwt.auth')->group(function () {
         Route::post('/{id}', [InformeFinalController::class, 'update'])->name('api.informes_finales.update_post');
         Route::delete('/{id}', [InformeFinalController::class, 'destroy'])->name('api.informes_finales.destroy');
         Route::patch('/{id}/estado', [InformeFinalController::class, 'cambiarEstado'])->name('api.informes_finales.cambiar_estado');
+    });
+
+    // Rutas del Panel de Supervisión y Asignación por Vicedecanato
+    Route::prefix('supervision')->group(function () {
+        Route::get('/resumen', [SupervisionController::class, 'resumen'])->name('api.supervision.resumen');
+        Route::get('/estudiantes', [SupervisionController::class, 'estudiantes'])->name('api.supervision.estudiantes');
+        Route::get('/estudiantes/{pasanteId}', [SupervisionController::class, 'mostrarEstudiante'])->name('api.supervision.estudiantes.show');
+        Route::patch('/estudiantes/{pasanteId}/estado', [SupervisionController::class, 'actualizarEstadoPasante'])->name('api.supervision.estudiantes.estado');
+        Route::get('/progreso', [SupervisionController::class, 'progreso'])->name('api.supervision.progreso');
+        Route::get('/reportes', [SupervisionController::class, 'reportes'])->name('api.supervision.reportes');
+        Route::patch('/reportes/{id}/estado', [SupervisionController::class, 'cambiarEstadoReporte'])->name('api.supervision.reportes.estado');
+        Route::patch('/informes-finales/{id}/estado', [SupervisionController::class, 'cambiarEstadoInformeFinal'])->name('api.supervision.informes_finales.estado');
+        Route::get('/supervisores', [SupervisionController::class, 'supervisores'])->name('api.supervision.supervisores');
+        Route::get('/pasantes-asignacion', [SupervisionController::class, 'pasantesParaAsignacion'])->name('api.supervision.pasantes_asignacion');
+        Route::post('/asignar', [SupervisionController::class, 'asignar'])->name('api.supervision.asignar');
+        Route::delete('/asignaciones/{pasanteId}', [SupervisionController::class, 'desasignar'])->name('api.supervision.desasignar');
     });
 });
 

@@ -162,13 +162,25 @@ class InformeFinalController extends Controller
             ->withCount('reportes')
             ->orderByDesc('created_at');
 
-        // Filtrar por usuario autenticado salvo rol de supervisión/administración
-        if ($this->esUsuarioPrivilegiado($request)) {
-            if ($request->filled('user_id')) {
-                $query->where('user_id', (int) $request->query('user_id'));
+        $esAdmin = $this->esAdminOVicedecano($request);
+        $esSup = $this->esSupervisor($request);
+
+        if ($request->filled('user_id')) {
+            $targetUserId = (int) $request->query('user_id');
+            if (!$this->puedeAccederARecurso($request, $targetUserId)) {
+                return $this->respuestaNoAutorizado('No tienes permiso para consultar los informes finales de otro usuario.');
             }
-        } else {
-            $query->where('user_id', $authUserId);
+            $query->where('user_id', $targetUserId);
+        } elseif (!$esAdmin) {
+            if ($esSup) {
+                $assignedUserIds = $this->obtenerUserIdsAsignadosASupervisor($authUserId);
+                if (empty($assignedUserIds)) {
+                    return response()->json(['exito' => true, 'data' => []]);
+                }
+                $query->whereIn('user_id', $assignedUserIds);
+            } else {
+                $query->where('user_id', $authUserId);
+            }
         }
 
         // Filtro de búsqueda por institución, pasante o presentación
@@ -307,15 +319,22 @@ class InformeFinalController extends Controller
 
         $validated = $validator->validated();
 
-        $esPrivilegiado = $this->esUsuarioPrivilegiado($request);
-        if ($request->filled('user_id') && (int) $validated['user_id'] !== $authUserId && !$esPrivilegiado) {
+        $esAdmin = $this->esAdminOVicedecano($request);
+        if ($request->filled('user_id') && (int) $validated['user_id'] !== $authUserId && !$esAdmin) {
             return $this->respuestaNoAutorizado('No tienes permiso para registrar un informe final a nombre de otro usuario.');
         }
 
-        // Resolver usuario y pasante estrictamente desde JWT salvo rol autorizado
-        $userId = $esPrivilegiado ? (int) ($validated['user_id'] ?? $authUserId) : $authUserId;
+        if ($request->filled('pasante_id') && !$esAdmin) {
+            $pasanteObjetivo = Pasante::find((int) $validated['pasante_id']);
+            if ($pasanteObjetivo === null || (int) $pasanteObjetivo->user_id !== $authUserId) {
+                return $this->respuestaNoAutorizado('No tienes permiso para registrar un informe final para otro pasante.');
+            }
+        }
 
-        $pasanteId = $esPrivilegiado ? ($validated['pasante_id'] ?? null) : null;
+        // Resolver usuario y pasante estrictamente desde JWT salvo vice_decano/admin
+        $userId = $esAdmin ? (int) ($validated['user_id'] ?? $authUserId) : $authUserId;
+
+        $pasanteId = $esAdmin ? ($validated['pasante_id'] ?? null) : null;
         if (empty($pasanteId) && $userId > 0) {
             $pasante = Pasante::where('user_id', $userId)->first();
             $pasanteId = $pasante?->id;
@@ -334,7 +353,7 @@ class InformeFinalController extends Controller
         // Columnas de presupuesto por defecto si no se enviaron
         $columnasPresupuesto = $validated['presupuesto_columnas'] ?? ['Ene.', 'Feb.', 'Mar.', 'Abr.', 'May.', 'Junio', 'Jul.'];
 
-        return DB::transaction(function () use ($validated, $userId, $pasanteId, $nombrePasante, $anexosGuardados, $columnasPresupuesto) {
+        $informe = DB::transaction(function () use ($validated, $userId, $pasanteId, $nombrePasante, $anexosGuardados, $columnasPresupuesto) {
             // 1. Crear el informe final principal
             $informe = InformeFinal::create([
                 'user_id'                 => $userId,
@@ -361,15 +380,17 @@ class InformeFinalController extends Controller
             $totalGeneralPresupuesto = $this->crearFilasPresupuesto($informe, $validated['presupuesto_items'] ?? []);
             $informe->update(['presupuesto_total' => $totalGeneralPresupuesto]);
 
-            // 4. Registrar en historial y notificaciones
-            $this->registrarEventosInforme($informe, (int)$userId);
-
-            return response()->json([
-                'exito' => true,
-                'mensaje' => 'Informe final registrado exitosamente.',
-                'data' => $informe->load(['reportes', 'presupuestoItems']),
-            ], 201);
+            return $informe;
         });
+
+        // 4. Registrar en historial y notificaciones fuera de la transacción
+        $this->registrarEventosInforme($informe, (int)$userId);
+
+        return response()->json([
+            'exito' => true,
+            'mensaje' => 'Informe final registrado exitosamente.',
+            'data' => $informe->load(['reportes', 'presupuestoItems']),
+        ], 201);
     }
 
     /**
@@ -602,6 +623,10 @@ class InformeFinalController extends Controller
                 'exito' => false,
                 'mensaje' => 'Informe final no encontrado.',
             ], 404);
+        }
+
+        if (!$this->puedeSupervisarUsuario($request, (int) $informe->user_id)) {
+            return $this->respuestaNoAutorizado('No tienes permiso para cambiar el estado del informe final de un pasante no asignado.');
         }
 
         $nuevoEstado = $request->input('estado');

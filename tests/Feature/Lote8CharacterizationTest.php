@@ -9,6 +9,7 @@ use App\Models\HistorialProgreso;
 use App\Models\InformeFinal;
 use App\Models\Notificacion;
 use App\Models\Pasante;
+use App\Models\PersonalAdministrativo;
 use App\Models\Portafolio;
 use App\Models\Reporte;
 use App\Models\User;
@@ -37,20 +38,40 @@ class Lote8CharacterizationTest extends TestCase
         ]);
         $this->artisan('migrate');
 
+        $correoEst = 'ana.mejia' . bin2hex(random_bytes(4)) . '@ugb.edu.sv';
+        Estudiante::create([
+            'codigo_estudiante' => explode('@', $correoEst)[0],
+            'nombres' => 'Ana',
+            'apellidos' => 'Mejia',
+            'correo_principal' => $correoEst,
+            'correo_secundario' => $correoEst,
+            'es_estudiante_activo' => true,
+        ]);
+
         $this->estudiante = User::create([
             'nombres' => 'Ana',
             'apellidos' => 'Mejia',
-            'correo_institucional' => 'ana.mejia' . bin2hex(random_bytes(4)) . '@ugb.edu.sv',
+            'correo_institucional' => $correoEst,
             'password' => bcrypt('Secret123*'),
             'rol' => 'estudiante',
             'estado' => 'activo',
         ]);
 
+        $correoSup = 'luis.sup' . bin2hex(random_bytes(4)) . '@ugb.edu.sv';
         $this->supervisor = User::create([
             'nombres' => 'Luis',
             'apellidos' => 'Supervisor',
-            'correo_institucional' => 'luis.sup' . bin2hex(random_bytes(4)) . '@ugb.edu.sv',
+            'correo_institucional' => $correoSup,
             'password' => bcrypt('Secret123*'),
+            'rol' => 'supervisor',
+            'estado' => 'activo',
+        ]);
+        PersonalAdministrativo::create([
+            'user_id' => $this->supervisor->id,
+            'nombres' => 'Luis',
+            'apellidos' => 'Supervisor',
+            'correo_institucional' => $correoSup,
+            'cargo' => 'supervisor',
             'rol' => 'supervisor',
             'estado' => 'activo',
         ]);
@@ -158,7 +179,7 @@ class Lote8CharacterizationTest extends TestCase
 
         $this->postJson('/api/auth/recuperar', [
             'correo' => $noExiste,
-            'codigo' => $codigoHuerfano->codigo,
+            'codigo' => $codigoHuerfano['codigo_plano'],
             'contrasena' => 'ClaveSegura123*',
             'contrasena_confirmation' => 'ClaveSegura123*',
         ])->assertStatus(404);
@@ -204,11 +225,31 @@ class Lote8CharacterizationTest extends TestCase
 
     public function test_pasantia_controller_maneja_usuario_inexistente_y_relectura_de_fases(): void
     {
-        $this->withHeaders($this->supHeaders)
+        $correoVice = 'vicedecano.' . bin2hex(random_bytes(4)) . '@ugb.edu.sv';
+        $vicedecano = User::create([
+            'nombres' => 'Vicedecano',
+            'apellidos' => 'Global',
+            'correo_institucional' => $correoVice,
+            'password' => bcrypt('Secret123*'),
+            'rol' => 'vice_decano',
+            'estado' => 'activo',
+        ]);
+        PersonalAdministrativo::create([
+            'user_id' => $vicedecano->id,
+            'nombres' => 'Vicedecano',
+            'apellidos' => 'Global',
+            'correo_institucional' => $correoVice,
+            'cargo' => 'vice_decano',
+            'rol' => 'vice_decano',
+            'estado' => 'activo',
+        ]);
+        $viceHeaders = ['Authorization' => 'Bearer ' . JwtService::generarToken($vicedecano)];
+
+        $this->withHeaders($viceHeaders)
             ->getJson('/api/pasante/estado?user_id=999999')
             ->assertStatus(404);
 
-        $this->withHeaders($this->supHeaders)
+        $this->withHeaders($viceHeaders)
             ->getJson('/api/pasante/estado?correo=fantasma' . bin2hex(random_bytes(4)) . '@ugb.edu.sv')
             ->assertStatus(404);
 
@@ -451,6 +492,7 @@ class Lote8CharacterizationTest extends TestCase
     {
         $pasante = Pasante::create([
             'user_id' => $this->estudiante->id,
+            'supervisor_id' => $this->supervisor->id,
             'area' => 'Desarrollo Web',
             'tipo_pasantia' => 'interna',
             'estado' => 'en_proceso',

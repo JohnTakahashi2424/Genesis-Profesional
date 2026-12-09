@@ -2,6 +2,9 @@
 
 namespace App\Providers;
 
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -19,6 +22,46 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        //
+        RateLimiter::for('auth-login', function (Request $request) {
+            $correo = strtolower(trim((string) $request->input('correo', '')));
+            $ip = (string) ($request->ip() ?: '0.0.0.0');
+
+            return [
+                Limit::perMinute(5)->by('login-mail:' . $correo),
+                Limit::perMinute(30)->by('login-ip:' . $ip),
+            ];
+        });
+
+        RateLimiter::for('auth-verificar-correo', function (Request $request) {
+            $correo = strtolower(trim((string) $request->input('correo', '')));
+            $ip = (string) ($request->ip() ?: '0.0.0.0');
+
+            return [
+                Limit::perMinute(10)->by('verificar-mail:' . $correo),
+                Limit::perMinute(60)->by('verificar-ip:' . $ip),
+            ];
+        });
+
+        RateLimiter::for('auth-enviar-codigo', function (Request $request) {
+            $correo = strtolower(trim((string) $request->input('correo', '')));
+            $ip = (string) ($request->ip() ?: '0.0.0.0');
+
+            return [
+                Limit::perMinute(1)->by("enviar-mail-1m:recuperacion:{$correo}"),
+                Limit::perHour(5)->by("enviar-mail-1h:recuperacion:{$correo}"),
+                Limit::perDay(10)->by("enviar-mail-1d:recuperacion:{$correo}"),
+                Limit::perMinute(30)->by("enviar-ip:{$ip}"),
+            ];
+        });
+
+        RateLimiter::for('auth-codigo-accion', function (Request $request) {
+            $correo = strtolower(trim((string) $request->input('correo', '')));
+            $ip = (string) ($request->ip() ?: '0.0.0.0');
+
+            return [
+                Limit::perMinute(15)->by('accion-mail:' . $correo),
+                Limit::perMinute(60)->by('accion-ip:' . $ip),
+            ];
+        });
     }
 }

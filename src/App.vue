@@ -1,13 +1,16 @@
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import LandingPage from './components/LandingPage.vue'
 import RegistroModal from './components/RegistroModal.vue'
 import LoginModal from './components/LoginModal.vue'
 import RecuperarPasswordModal from './components/RecuperarPasswordModal.vue'
 import PasantePanel from './components/PasantePanel.vue'
+import SupervisorPanel from './components/SupervisorPanel.vue'
 import authService from './services/authService'
 import inactivityService from './services/inactivityService'
-import { resolverEstadoRuta } from './utils/routing'
+import { authStorage } from './utils/storage'
+import { consumirAvisoSesion } from './utils/authSession'
+import { esRolAdministrativo, resolverEstadoRuta, resolverRutaPorRol } from './utils/routing'
 import { navegarHistorial } from './utils/navegacion'
 
 const vistaActual = ref('landing')
@@ -16,9 +19,14 @@ const mostrarRegistro = ref(false)
 const mostrarLogin = ref(false)
 const mostrarRecuperar = ref(false)
 const origenRegistro = ref('landing') // 'landing' | 'login'
+const rolUsuario = ref(authStorage.getUser()?.rol || '')
+const avisoSesion = ref('')
+const esUsuarioAdministrativo = computed(() => esRolAdministrativo(rolUsuario.value))
 
 const sincronizarRuta = () => {
-  const estado = resolverEstadoRuta(window.location.pathname, authService.isAuthenticated())
+  const autenticado = authService.isAuthenticated()
+  rolUsuario.value = autenticado ? (authStorage.getUser()?.rol || '') : ''
+  const estado = resolverEstadoRuta(window.location.pathname, autenticado, rolUsuario.value)
   vistaActual.value = estado.vistaActual
   mostrarLogin.value = estado.mostrarLogin
   mostrarRegistro.value = estado.mostrarRegistro
@@ -32,6 +40,7 @@ const sincronizarRuta = () => {
 }
 
 onMounted(() => {
+  avisoSesion.value = consumirAvisoSesion()
   sincronizarRuta()
   window.addEventListener('popstate', sincronizarRuta)
   if (authService.isAuthenticated()) {
@@ -41,10 +50,12 @@ onMounted(() => {
 
 const handleLogin = () => {
   if (authService.isAuthenticated()) {
+    rolUsuario.value = authStorage.getUser()?.rol || ''
     vistaActual.value = 'panel'
     cerrarModales()
-    if (window.location.pathname !== '/pasante') {
-      navegarHistorial('/pasante', { vista: 'panel' })
+    const rutaRol = resolverRutaPorRol(rolUsuario.value)
+    if (window.location.pathname !== rutaRol) {
+      navegarHistorial(rutaRol, { vista: 'panel' })
     }
     return
   }
@@ -100,13 +111,15 @@ const handleRegistroExitoso = (respuesta) => {
 
 const handleLoginExitoso = (respuesta) => {
   // Login completado
+  rolUsuario.value = respuesta?.usuario?.rol || authStorage.getUser()?.rol || ''
   cerrarModales()
   vistaActual.value = 'panel'
-  let rutaDestino = '/pasante'
+  const rutaPorDefecto = resolverRutaPorRol(rolUsuario.value)
+  let rutaDestino = rutaPorDefecto
   if (respuesta?.redireccion && typeof respuesta.redireccion === 'string') {
     rutaDestino = respuesta.redireccion.replace('/dashboard', '')
     if (!rutaDestino.startsWith('/')) rutaDestino = '/' + rutaDestino
-    if (rutaDestino === '') rutaDestino = '/pasante'
+    if (rutaDestino === '') rutaDestino = rutaPorDefecto
   }
   if (window.location.pathname !== rutaDestino) {
     navegarHistorial(rutaDestino, { vista: 'panel' })
@@ -117,6 +130,7 @@ const handleLoginExitoso = (respuesta) => {
 const handleLogout = async () => {
   inactivityService.detener()
   await authService.logout()
+  rolUsuario.value = ''
   vistaActual.value = 'landing'
   tabLandingActual.value = 'inicio'
   cerrarModales()
@@ -128,10 +142,32 @@ const handleLogout = async () => {
 
 <template>
   <div class="relative min-h-screen">
+    <div
+      v-if="avisoSesion"
+      role="alert"
+      class="fixed top-4 left-1/2 -translate-x-1/2 z-50 max-w-md w-[92%] bg-rose-50 border border-rose-300 text-rose-800 px-4 py-3 rounded-xl shadow-lg text-xs sm:text-sm flex items-center justify-between gap-3"
+    >
+      <span class="font-medium">{{ avisoSesion }}</span>
+      <button
+        type="button"
+        @click="avisoSesion = ''"
+        class="text-rose-600 hover:text-rose-900 font-bold cursor-pointer shrink-0"
+      >
+        ✕
+      </button>
+    </div>
+
+    <!-- Vista Panel Supervisor / Vicedecano -->
+    <SupervisorPanel
+      v-if="vistaActual === 'panel' && esUsuarioAdministrativo"
+      :rol-usuario="rolUsuario"
+      @logout="handleLogout"
+    />
+
     <!-- Vista Panel Pasante -->
-    <PasantePanel 
-      v-if="vistaActual === 'panel'" 
-      @logout="handleLogout" 
+    <PasantePanel
+      v-else-if="vistaActual === 'panel'"
+      @logout="handleLogout"
     />
 
     <!-- Vista Landing Page -->

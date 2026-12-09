@@ -237,12 +237,11 @@ class NotificacionController extends Controller
         }
 
         $targetUserId = (int) $request->input('user_id');
-        $esPrivilegiado = $this->esUsuarioPrivilegiado($request);
-        if ($targetUserId !== $authUserId && !$esPrivilegiado) {
-            return $this->respuestaNoAutorizado('No tienes permiso para enviar notificaciones a otros usuarios.');
+        if (!$this->puedeAccederARecurso($request, $targetUserId)) {
+            return $this->respuestaNoAutorizado('No tienes permiso para enviar notificaciones a este usuario.');
         }
 
-        $remitenteId = $esPrivilegiado
+        $remitenteId = $this->esAdminOVicedecano($request)
             ? ($request->input('remitente_id') ?? $authUserId)
             : $authUserId;
 

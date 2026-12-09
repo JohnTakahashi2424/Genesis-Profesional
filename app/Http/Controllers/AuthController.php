@@ -5,16 +5,15 @@ namespace App\Http\Controllers;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Str;
-use App\Http\Requests\RegistroRequest;
-use App\Http\Requests\LoginRequest;
 use App\Http\Requests\EnviarCodigoRequest;
-use App\Http\Requests\VerificarCodigoRequest;
+use App\Http\Requests\LoginRequest;
+use App\Http\Requests\RegistroRequest;
 use App\Http\Requests\RestablecerContrasenaRequest;
-use App\Models\User;
+use App\Http\Requests\VerificarCodigoRequest;
 use App\Models\Estudiante;
+use App\Models\User;
+use App\Services\AccesoInstitucionalService;
 use App\Services\JwtService;
 
 class AuthController extends Controller
@@ -25,19 +24,19 @@ class AuthController extends Controller
      */
     public function login(LoginRequest $request)
     {
-        $correo = strtolower(trim($request->correo));
+        $correo = AccesoInstitucionalService::normalizarCorreo($request->correo);
         $contrasena = $request->contrasena;
 
         // 1. Validar dominio institucional obligatorio @ugb.edu.sv
-        if (!str_ends_with($correo, '@ugb.edu.sv')) {
+        if (!AccesoInstitucionalService::esCorreoInstitucional($correo)) {
             return response()->json([
                 'status' => 'error',
                 'mensaje' => 'El correo debe pertenecer al dominio institucional (@ugb.edu.sv).'
             ], 422);
         }
 
-        // 2. Buscar el usuario en la tabla 'users'
-        $user = User::whereRaw('LOWER(correo_institucional) = ?', [$correo])->first();
+        // 2. Buscar el usuario en la tabla 'users' sin distinguir mayúsculas ni espacios
+        $user = User::whereRaw('LOWER(TRIM(correo_institucional)) = ?', [$correo])->first();
 
         if ($user === null) {
             return response()->json([
@@ -53,13 +52,18 @@ class AuthController extends Controller
             ], 401);
         }
 
-        // 3. Verificar estado activo de la cuenta
-        if ($user->estado !== 'activo') {
+        // 3. Validar estado activo, rol permitido y padrón institucional (sincronizando rol desde padrón)
+        $acceso = AccesoInstitucionalService::validarAccesoActivo($user, true);
+        if (!$acceso['permitido']) {
             return response()->json([
                 'status' => 'error',
-                'mensaje' => 'La cuenta no se encuentra activa en el sistema.'
-            ], 403);
+                'codigo' => $acceso['codigo'],
+                'mensaje' => $acceso['mensaje'],
+            ], $acceso['status']);
         }
+
+        $personal = $acceso['personal'];
+        $rolNormalizado = $acceso['rol'];
 
         // Generar token JWT firmado con expiración para autenticación en cliente
         $token = JwtService::generarToken($user);
@@ -73,9 +77,13 @@ class AuthController extends Controller
         ];
 
         // Si es un estudiante, enriquecer los datos con su información del padrón de estudiantes
-        if ($user->rol === 'estudiante' && $user->estudiante) {
+        if (in_array($rolNormalizado, AccesoInstitucionalService::ROLES_ESTUDIANTE, true) && $user->estudiante) {
             $usuarioData['codigo_estudiante'] = $user->estudiante->codigo_estudiante;
             $usuarioData['carrera'] = $user->estudiante->carrera;
+        }
+
+        if ($personal !== null) {
+            $usuarioData['cargo'] = $rolNormalizado;
         }
 
         // Rutas sugeridas para redirección en frontend
@@ -91,7 +99,7 @@ class AuthController extends Controller
             'mensaje' => 'Inicio de sesión exitoso.',
             'token' => $token,
             'usuario' => $usuarioData,
-            'redireccion' => $rutas[$user->rol] ?? '/pasante'
+            'redireccion' => $rutas[$rolNormalizado]
         ], 200);
     }
 
@@ -104,11 +112,11 @@ class AuthController extends Controller
         // 1. Sanitización de entradas
         $nombres = trim(preg_replace('/\s+/', ' ', $request->nombres));
         $apellidos = trim(preg_replace('/\s+/', ' ', $request->apellidos));
-        $correo = strtolower(trim($request->correo));
+        $correo = AccesoInstitucionalService::normalizarCorreo($request->correo);
         $contrasena = $request->contrasena;
 
-        // 2. Validar dominio obligatorio @ugb.edu.sv
-        if (!str_ends_with($correo, '@ugb.edu.sv')) {
+        // 2. Validar dominio obligatorio exacto @ugb.edu.sv
+        if (!AccesoInstitucionalService::esCorreoInstitucional($correo)) {
             return response()->json([
                 'status' => 'error',
                 'mensaje' => 'El correo debe pertenecer al dominio institucional (@ugb.edu.sv).'
@@ -116,7 +124,7 @@ class AuthController extends Controller
         }
 
         // 3. Comprobar que no exista ya registrado en users
-        if (User::whereRaw('LOWER(correo_institucional) = ?', [$correo])->exists()) {
+        if (User::whereRaw('LOWER(TRIM(correo_institucional)) = ?', [$correo])->exists()) {
             return response()->json([
                 'status' => 'error',
                 'mensaje' => 'No es posible procesar el registro: este correo ya se encuentra registrado.'
@@ -124,16 +132,15 @@ class AuthController extends Controller
         }
 
         // 4. Verificación obligatoria contra el padrón en la BD (estudiantes o personal)
-        $estudiante = Estudiante::whereRaw('LOWER(correo_secundario) = ?', [$correo])
-            ->orWhereRaw('LOWER(correo_principal) = ?', [$correo])
-            ->orWhereRaw('LOWER(codigo_estudiante) = ?', [explode('@', $correo)[0]])
+        $codigoEst = explode('@', $correo)[0];
+        $estudiante = Estudiante::whereRaw('LOWER(TRIM(correo_secundario)) = ?', [$correo])
+            ->orWhereRaw('LOWER(TRIM(correo_principal)) = ?', [$correo])
+            ->orWhereRaw('LOWER(TRIM(codigo_estudiante)) = ?', [$codigoEst])
             ->first();
 
         $personal = null;
-        if ($estudiante === null && Schema::hasTable('personal_administrativo')) {
-            $personal = DB::table('personal_administrativo')
-                ->where('correo_institucional', $correo)
-                ->first();
+        if ($estudiante === null) {
+            $personal = AccesoInstitucionalService::buscarPersonalPorCorreo($correo);
         }
 
         if ($estudiante === null && $personal === null) {
@@ -150,13 +157,28 @@ class AuthController extends Controller
             ], 403);
         }
 
-        // 5. Determinación de rol inicial
-        $rol = 'estudiante';
+        $rolPersonal = null;
         if ($personal !== null) {
-            $rol = $personal->cargo ?? 'supervisor';
+            if (!AccesoInstitucionalService::esPersonalActivo($personal)) {
+                return response()->json([
+                    'status' => 'error',
+                    'mensaje' => 'El personal administrativo asociado a este correo no se encuentra activo en el sistema.'
+                ], 403);
+            }
+
+            $rolPersonal = AccesoInstitucionalService::resolverRolAdministrativoValido($personal);
+            if ($rolPersonal === null) {
+                return response()->json([
+                    'status' => 'error',
+                    'mensaje' => 'El personal administrativo asociado a este correo no tiene un rol válido.'
+                ], 403);
+            }
         }
 
-        // 6. Transacción atómica en la base de datos
+        // 5. Determinación de rol inicial (solo estudiante, supervisor o vice_decano)
+        $rol = $personal !== null ? $rolPersonal : 'estudiante';
+
+        // 6. Transacción atómica corta: crear cuenta y vincular personal_administrativo
         DB::beginTransaction();
 
         try {
@@ -169,43 +191,12 @@ class AuthController extends Controller
                 'estado' => 'activo',
             ]);
 
-            // Generar notificación inicial de bienvenida vinculada al ID del nuevo usuario
-            try {
-                \App\Models\Notificacion::crearNotificacion(
-                    $user->id,
-                    'Bienvenido a Génesis Profesional',
-                    'Tu cuenta ha sido creada exitosamente. Completa tu perfil profesional para dar inicio a tu proceso de pasantías.',
-                    [
-                        'tipo' => 'general',
-                        'origen_tipo' => 'sistema',
-                        'remitente_nombre' => 'Notificaciones',
-                    ]
-                );
-            } catch (\Throwable $notifEx) {
-                Log::warning('No se pudo generar notificación inicial de bienvenida: ' . $notifEx->getMessage());
+            if ($personal !== null) {
+                $personal->user_id = $user->id;
+                $personal->save();
             }
 
             DB::commit();
-
-            $usuarioData = [
-                'id' => $user->id,
-                'nombres' => $user->nombres,
-                'apellidos' => $user->apellidos,
-                'correo' => $user->correo_institucional,
-                'rol' => $user->rol,
-            ];
-
-            if ($estudiante !== null) {
-                $usuarioData['codigo_estudiante'] = $estudiante->codigo_estudiante;
-                $usuarioData['carrera'] = $estudiante->carrera;
-            }
-
-            return response()->json([
-                'status' => 'success',
-                'mensaje' => 'Usuario registrado exitosamente. Ahora puedes iniciar sesión con tus credenciales.',
-                'usuario' => $usuarioData
-            ], 201);
-
         } catch (\Throwable $e) {
             DB::rollBack();
 
@@ -219,6 +210,41 @@ class AuthController extends Controller
                 'mensaje' => 'No fue posible completar el registro en este momento. Por favor intente más tarde.'
             ], 500);
         }
+
+        // Notificación de bienvenida fuera de la transacción
+        try {
+            \App\Models\Notificacion::crearNotificacion(
+                $user->id,
+                'Bienvenido a Génesis Profesional',
+                'Tu cuenta ha sido creada exitosamente. Completa tu perfil profesional para dar inicio a tu proceso de pasantías.',
+                [
+                    'tipo' => 'general',
+                    'origen_tipo' => 'sistema',
+                    'remitente_nombre' => 'Notificaciones',
+                ]
+            );
+        } catch (\Throwable $notifEx) {
+            Log::warning('No se pudo generar notificación inicial de bienvenida: ' . $notifEx->getMessage());
+        }
+
+        $usuarioData = [
+            'id' => $user->id,
+            'nombres' => $user->nombres,
+            'apellidos' => $user->apellidos,
+            'correo' => $user->correo_institucional,
+            'rol' => $user->rol,
+        ];
+
+        if ($estudiante !== null) {
+            $usuarioData['codigo_estudiante'] = $estudiante->codigo_estudiante;
+            $usuarioData['carrera'] = $estudiante->carrera;
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'mensaje' => 'Usuario registrado exitosamente. Ahora puedes iniciar sesión con tus credenciales.',
+            'usuario' => $usuarioData
+        ], 201);
     }
 
     /**
@@ -234,10 +260,10 @@ class AuthController extends Controller
             'correo.email' => 'El formato del correo institucional es inválido.'
         ]);
 
-        $correo = strtolower(trim($request->correo));
+        $correo = AccesoInstitucionalService::normalizarCorreo($request->correo);
 
-        // 1. Validar dominio obligatorio @ugb.edu.sv
-        if (!str_ends_with($correo, '@ugb.edu.sv')) {
+        // 1. Validar dominio obligatorio exacto @ugb.edu.sv
+        if (!AccesoInstitucionalService::esCorreoInstitucional($correo)) {
             return response()->json([
                 'status' => 'error',
                 'disponible' => false,
@@ -246,7 +272,7 @@ class AuthController extends Controller
         }
 
         // 2. Verificar si ya existe una cuenta de usuario con este correo
-        $existe = User::whereRaw('LOWER(correo_institucional) = ?', [$correo])->exists();
+        $existe = User::whereRaw('LOWER(TRIM(correo_institucional)) = ?', [$correo])->exists();
         if ($existe === true) {
             return response()->json([
                 'status' => 'error',
@@ -256,16 +282,15 @@ class AuthController extends Controller
         }
 
         // 3. Verificación OBLIGATORIA en la base de datos (padrón de estudiantes o personal)
-        $estudiante = Estudiante::whereRaw('LOWER(correo_secundario) = ?', [$correo])
-            ->orWhereRaw('LOWER(correo_principal) = ?', [$correo])
-            ->orWhereRaw('LOWER(codigo_estudiante) = ?', [explode('@', $correo)[0]])
+        $codigoEst = explode('@', $correo)[0];
+        $estudiante = Estudiante::whereRaw('LOWER(TRIM(correo_secundario)) = ?', [$correo])
+            ->orWhereRaw('LOWER(TRIM(correo_principal)) = ?', [$correo])
+            ->orWhereRaw('LOWER(TRIM(codigo_estudiante)) = ?', [$codigoEst])
             ->first();
 
         $personal = null;
-        if ($estudiante === null && Schema::hasTable('personal_administrativo')) {
-            $personal = DB::table('personal_administrativo')
-                ->where('correo_institucional', $correo)
-                ->first();
+        if ($estudiante === null) {
+            $personal = AccesoInstitucionalService::buscarPersonalPorCorreo($correo);
         }
 
         if ($estudiante === null && $personal === null) {
@@ -281,6 +306,14 @@ class AuthController extends Controller
                 'status' => 'error',
                 'disponible' => false,
                 'mensaje' => 'El estudiante asociado a este correo no se encuentra en estado activo en la universidad.'
+            ], 422);
+        }
+
+        if ($personal !== null && (!AccesoInstitucionalService::esPersonalActivo($personal) || AccesoInstitucionalService::resolverRolAdministrativoValido($personal) === null)) {
+            return response()->json([
+                'status' => 'error',
+                'disponible' => false,
+                'mensaje' => 'El personal administrativo asociado a este correo no se encuentra activo.'
             ], 422);
         }
 
