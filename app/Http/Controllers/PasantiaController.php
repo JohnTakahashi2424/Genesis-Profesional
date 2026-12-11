@@ -2,13 +2,14 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\Request;
-use App\Models\Pasante;
-use App\Models\User;
 use App\Models\CurriculumVitae;
-use App\Models\Reporte;
 use App\Models\InformeFinal;
 use App\Models\Notificacion;
+use App\Models\Pasante;
+use App\Models\Reporte;
+use App\Models\User;
+use App\Services\ExpedientePasanteService;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 
 class PasantiaController extends Controller
@@ -37,25 +38,25 @@ class PasantiaController extends Controller
             $user = User::whereRaw('LOWER(correo_institucional) = ?', [$c])->first();
 
             if ($user === null) {
-                if (!$this->esAdminOVicedecano($request)) {
+                if (! $this->esAdminOVicedecano($request)) {
                     return $this->respuestaNoAutorizado('No tienes permiso para consultar el estado de otro usuario.');
                 }
 
                 return response()->json([
                     'status' => 'error',
-                    'mensaje' => 'Usuario no encontrado.'
+                    'mensaje' => 'Usuario no encontrado.',
                 ], 404);
             }
 
             $targetUserId = (int) $user->id;
         }
 
-        if (!$this->puedeAccederARecurso($request, $targetUserId)) {
+        if (! $this->puedeAccederARecurso($request, $targetUserId)) {
             return $this->respuestaNoAutorizado('No tienes permiso para consultar el estado de otro usuario.');
         }
 
         // Si un usuario sin privilegios envió su propio user_id junto con un correo ajeno, bloquear también
-        if ($correo !== null && trim((string) $correo) !== '' && !$this->esAdminOVicedecano($request)) {
+        if ($correo !== null && trim((string) $correo) !== '' && ! $this->esAdminOVicedecano($request)) {
             $c = strtolower(trim((string) $correo));
             $user = $user ?? User::find($targetUserId);
             if ($user !== null) {
@@ -73,7 +74,7 @@ class PasantiaController extends Controller
         if ($user === null) {
             return response()->json([
                 'status' => 'error',
-                'mensaje' => 'Usuario no encontrado.'
+                'mensaje' => 'Usuario no encontrado.',
             ], 404);
         }
 
@@ -83,8 +84,8 @@ class PasantiaController extends Controller
             if (class_exists(CurriculumVitae::class)) {
                 $tieneCv = CurriculumVitae::where('usuario_id', $user->id)->exists();
             }
-        } catch (\Throwable $e) { 
-            Log::error('Error consultando estado de CV en PasantiaController', ['user_id' => $user->id, 'error' => $e->getMessage()]); 
+        } catch (\Throwable $e) {
+            Log::error('Error consultando estado de CV en PasantiaController', ['user_id' => $user->id, 'error' => $e->getMessage()]);
         }
 
         // 2. Evaluar cantidad de reportes mensuales del usuario
@@ -93,8 +94,8 @@ class PasantiaController extends Controller
             if (class_exists(Reporte::class)) {
                 $cantReportes = Reporte::where('user_id', $user->id)->count();
             }
-        } catch (\Throwable $e) { 
-            Log::error('Error consultando reportes en PasantiaController', ['user_id' => $user->id, 'error' => $e->getMessage()]); 
+        } catch (\Throwable $e) {
+            Log::error('Error consultando reportes en PasantiaController', ['user_id' => $user->id, 'error' => $e->getMessage()]);
         }
 
         // 3. Evaluar si ya tiene informe final registrado
@@ -103,8 +104,8 @@ class PasantiaController extends Controller
             if (class_exists(InformeFinal::class)) {
                 $tieneInformeFinal = InformeFinal::where('user_id', $user->id)->exists();
             }
-        } catch (\Throwable $e) { 
-            Log::error('Error consultando informe final en PasantiaController', ['user_id' => $user->id, 'error' => $e->getMessage()]); 
+        } catch (\Throwable $e) {
+            Log::error('Error consultando informe final en PasantiaController', ['user_id' => $user->id, 'error' => $e->getMessage()]);
         }
 
         // 4. Lógica de coherencia de las 4 fases de pasantía:
@@ -164,11 +165,18 @@ class PasantiaController extends Controller
             ]);
         }
 
-        // 5. Emitir notificaciones automáticas al completarse cada fase si aún no se han notificado
+        // 5. Cálculo unificado de las 4 fases usando el mismo servicio de supervisión
+        /** @var ExpedientePasanteService $expedienteService */
+        $expedienteService = app(ExpedientePasanteService::class);
+        $detalleFases = $expedienteService->calcularDetalleFasesPanel($pasante);
+        $fasesPanel = $detalleFases['fases'];
+        $faseVigente = $detalleFases['fase_vigente'];
+
+        // 6. Emitir notificaciones automáticas al completarse cada fase si aún no se han notificado
         try {
             $this->verificarNotificacionesFases($user->id, $fase1, $fase2, $fase3, $fase4);
         } catch (\Throwable $eNotif) {
-            \Illuminate\Support\Facades\Log::warning('Error al emitir notificaciones de fases: ' . $eNotif->getMessage());
+            Log::warning('Error al emitir notificaciones de fases: '.$eNotif->getMessage());
         }
 
         return response()->json([
@@ -188,27 +196,11 @@ class PasantiaController extends Controller
                 'area' => $pasante->area,
                 'tipo_pasantia' => $pasante->tipo_pasantia,
                 'estado_general' => $pasante->estado,
-                'fase_actual' => $faseActual,
-                'fases' => [
-                    'fase_1' => [
-                        'nombre' => 'Fase 1: Currículum',
-                        'estado' => $fase1
-                    ],
-                    'fase_2' => [
-                        'nombre' => 'Fase 2: Aceptado',
-                        'estado' => $fase2
-                    ],
-                    'fase_3' => [
-                        'nombre' => 'Fase 3: Prácticas',
-                        'estado' => $fase3
-                    ],
-                    'fase_4' => [
-                        'nombre' => 'Fase 4: Informe final',
-                        'estado' => $fase4
-                    ],
-                ],
+                'finalizado' => $faseVigente['finalizado'],
+                'fase_actual' => $faseVigente['etiqueta'],
+                'fases' => $fasesPanel,
                 'horas_aprobadas' => (float) $pasante->horas_aprobadas,
-            ]
+            ],
         ], 200);
     }
 
@@ -221,27 +213,27 @@ class PasantiaController extends Controller
             'fase_1' => [
                 'completado' => ($fase1 === 'completado'),
                 'titulo' => 'Fase 1 completada',
-                'mensaje' => '¡Felicidades! Has completado la Fase 1: Currículum. Tu perfil profesional está registrado y listo.',
-                'enlace' => '/cv'
+                'mensaje' => '¡Felicidades! Has completado la Fase 1: Inicio de tu proceso de pasantía.',
+                'enlace' => '/cv',
             ],
             'fase_2' => [
                 'completado' => ($fase2 === 'completado'),
                 'titulo' => 'Fase 2 completada',
-                'mensaje' => '¡Felicidades! Has sido aceptado en tu institución de pasantía. La Fase 2: Aceptado ha sido completada.',
-                'enlace' => '/reportes'
+                'mensaje' => '¡Felicidades! Has avanzado en la Fase 2: Proceso con tus reportes mensuales.',
+                'enlace' => '/reportes',
             ],
             'fase_3' => [
                 'completado' => ($fase3 === 'completado'),
                 'titulo' => 'Fase 3 completada',
-                'mensaje' => 'Has culminado tu periodo de prácticas profesionales. La Fase 3: Prácticas ha sido completada.',
-                'enlace' => '/reportes'
+                'mensaje' => 'Has completado la Fase 3: Informe final de tu pasantía profesional.',
+                'enlace' => '/reportes',
             ],
             'fase_4' => [
                 'completado' => ($fase4 === 'completado'),
                 'titulo' => 'Fase 4 completada',
-                'mensaje' => 'Tu informe final ha sido evaluado y completado exitosamente. Has culminado tu proceso de pasantía.',
-                'enlace' => '/reportes'
-            ]
+                'mensaje' => 'Tu pasantía ha alcanzado la Fase 4: Finalizado. Has culminado exitosamente tu proceso.',
+                'enlace' => '/historial',
+            ],
         ];
 
         foreach ($fases as $cfg) {

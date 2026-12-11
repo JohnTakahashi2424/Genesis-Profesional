@@ -46,3 +46,12 @@
 - **Medición de rendimiento tras cierre de FASE 7 (`genesis_test`, 5.000 pasantes / 50.000 reportes, 50 iteraciones tras 5 de calentamiento):**
   - Los 7 endpoints en respuesta `200` cumplen `p95 < 300 ms` (`53.55–250.71 ms`) tras aplicar `COUNT(*) OVER()` en `estudiantes` y `pasantes-asignacion`, `UNION` indexable con `pg_trgm`, vinculación directa `pasantes.estudiante_id`, CTE único (`WITH mis_pasantes`) en la huella del supervisor, índices `updated_at` (`2026_12_10_000003`, excluyendo `users` y `estudiantes`) e índices compuestos `(pasante_id, updated_at)` en `reportes` e `informes_finales` (`2026_12_10_000005`, con los que `Resumen (supervisor)` pasa a `p50 = 18.21 ms` / `p95 = 28.34 ms` en `304`).
   - **`GET /api/supervision/resumen` (`304`, `vice_decano`) — `p50 = 28.68 ms`, `p95 = 55.54 ms` (+11.1% sobre la meta de `50 ms`):** la huella ejecuta 8 agregados escalares globales (incluyendo `50.000` filas de `reportes` vía `Index Only Scan` + `JwtMiddleware`); aunque `p50` es `28.68 ms`, la cola `p95` roza `55 ms` en PostgreSQL local bajo carga de 50 iteraciones seguidas.
+
+## 5. Pendientes de Épica 1: Ayuda del Producto
+
+- **Revisión UX/UI del contenido inicial de ayuda (`database/migrations/2026_12_11_000002_seed_ayuda_articulos_iniciales.php`):**
+  Los textos iniciales fueron redactados en lenguaje no técnico reflejando las pantallas actuales (`todos`, `estudiante`, `supervisor`, `vice_decano`); queda pendiente revisión y ajuste editorial/UX-UI antes de considerarse copy definitivo.
+- **Ícono de Ayuda faltante en `src/assets/icons/`:**
+  Actualmente `PasantePanel.vue` y `SupervisorPanel.vue` usan un `<svg aria-hidden="true">` inline para la opción `"Ayuda"` del menú lateral porque falta exportar `ayuda.svg` desde Figma hacia `src/assets/icons/`.
+- **Ícono de Usuarios faltante en `src/assets/icons/` (Épica 2):**
+  `SupervisorPanel.vue` usa un `<svg aria-hidden="true">` inline en la opción `"Usuarios"` del menú de vicedecano pendiente de exportar `usuarios.svg` desde Figma.

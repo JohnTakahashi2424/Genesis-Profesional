@@ -15,71 +15,103 @@ class DespliegueVerificarCommand extends Command
     public function handle(): int
     {
         $bloqueantes = 0;
+        $schema = Schema::getFacadeRoot();
 
         $this->info('=== VERIFICACIÓN PREVIA AL DESPLIEGUE (SOLO LECTURA) ===');
 
         // 1. Duplicados que bloquearían migraciones únicas
-        $dupPasantes = DB::select('SELECT user_id, COUNT(*) AS total FROM pasantes WHERE user_id IS NOT NULL GROUP BY user_id HAVING COUNT(*) > 1');
-        $dupPersonal = DB::select('SELECT user_id, COUNT(*) AS total FROM personal_administrativo WHERE user_id IS NOT NULL GROUP BY user_id HAVING COUNT(*) > 1');
-        $dupAsigActivas = DB::select("SELECT pasante_id, COUNT(*) AS total FROM asignaciones_supervision WHERE estado = 'activa' GROUP BY pasante_id HAVING COUNT(*) > 1");
+        if ($schema->hasTable('pasantes') && $schema->hasColumn('pasantes', 'user_id')) {
+            $dupPasantes = DB::select('SELECT user_id, COUNT(*) AS total FROM pasantes WHERE user_id IS NOT NULL GROUP BY user_id HAVING COUNT(*) > 1');
+            $bloqueantes += $this->reportarConteo(
+                'Duplicados en pasantes.user_id (bloquea pasantes_user_id_unique)',
+                count($dupPasantes),
+                true
+            );
+        } else {
+            $this->reportarPendiente('Duplicados en pasantes.user_id', '2026_01_01_000004_create_pasantes_table');
+        }
 
-        $bloqueantes += $this->reportarConteo(
-            'Duplicados en pasantes.user_id (bloquea pasantes_user_id_unique)',
-            count($dupPasantes),
-            true
-        );
-        $bloqueantes += $this->reportarConteo(
-            'Duplicados en personal_administrativo.user_id (bloquea personal_administrativo_user_id_unique)',
-            count($dupPersonal),
-            true
-        );
-        $bloqueantes += $this->reportarConteo(
-            "Pasantes con más de 1 asignación 'activa' (bloquea uq_asignaciones_pasante_activa)",
-            count($dupAsigActivas),
-            true
-        );
+        if ($schema->hasTable('personal_administrativo') && $schema->hasColumn('personal_administrativo', 'user_id')) {
+            $dupPersonal = DB::select('SELECT user_id, COUNT(*) AS total FROM personal_administrativo WHERE user_id IS NOT NULL GROUP BY user_id HAVING COUNT(*) > 1');
+            $bloqueantes += $this->reportarConteo(
+                'Duplicados en personal_administrativo.user_id (bloquea personal_administrativo_user_id_unique)',
+                count($dupPersonal),
+                true
+            );
+        } else {
+            $this->reportarPendiente(
+                'Duplicados en personal_administrativo.user_id (columna user_id)',
+                '2026_12_08_000001_update_personal_administrativo_add_rol_estado_contacto'
+            );
+        }
+
+        $tieneAsignaciones = $schema->hasTable('asignaciones_supervision');
+        if ($tieneAsignaciones) {
+            $dupAsigActivas = DB::select("SELECT pasante_id, COUNT(*) AS total FROM asignaciones_supervision WHERE estado = 'activa' GROUP BY pasante_id HAVING COUNT(*) > 1");
+            $bloqueantes += $this->reportarConteo(
+                "Pasantes con más de 1 asignación 'activa' (bloquea uq_asignaciones_pasante_activa)",
+                count($dupAsigActivas),
+                true
+            );
+        } else {
+            $this->reportarPendiente(
+                "Pasantes con más de 1 asignación 'activa' (tabla asignaciones_supervision)",
+                '2026_12_09_000001_create_asignaciones_supervision_table'
+            );
+        }
 
         // 1b. Consistencia entre pasantes.supervisor_id y asignaciones_supervision (estado = 'activa')
-        $sinAsignacionActiva = (int) (DB::selectOne("
-            SELECT COUNT(*) AS total
-            FROM pasantes p
-            WHERE p.supervisor_id IS NOT NULL
-              AND NOT EXISTS (
-                  SELECT 1 FROM asignaciones_supervision a
-                  WHERE a.pasante_id = p.id
-                    AND a.estado = 'activa'
-              )
-        ")->total ?? 0);
-        $this->reportarConteo(
-            "Pasantes con supervisor_id pero sin asignación 'activa' (ejecuta php artisan asignaciones:sincronizar)",
-            $sinAsignacionActiva,
-            false
-        );
+        if ($tieneAsignaciones && $schema->hasTable('pasantes') && $schema->hasColumn('pasantes', 'supervisor_id')) {
+            $sinAsignacionActiva = (int) (DB::selectOne("
+                SELECT COUNT(*) AS total
+                FROM pasantes p
+                WHERE p.supervisor_id IS NOT NULL
+                  AND NOT EXISTS (
+                      SELECT 1 FROM asignaciones_supervision a
+                      WHERE a.pasante_id = p.id
+                        AND a.estado = 'activa'
+                  )
+            ")->total ?? 0);
+            $this->reportarConteo(
+                "Pasantes con supervisor_id pero sin asignación 'activa' (ejecuta php artisan asignaciones:sincronizar)",
+                $sinAsignacionActiva,
+                false
+            );
 
-        $desincronizadas = (int) (DB::selectOne("
-            SELECT COUNT(*) AS total
-            FROM asignaciones_supervision a
-            INNER JOIN pasantes p ON p.id = a.pasante_id
-            WHERE a.estado = 'activa'
-              AND COALESCE(p.supervisor_id, 0) <> a.supervisor_id
-        ")->total ?? 0);
-        $this->reportarConteo(
-            "Asignaciones 'activa' cuyo supervisor_id no coincide con pasantes.supervisor_id",
-            $desincronizadas,
-            false
-        );
+            $desincronizadas = (int) (DB::selectOne("
+                SELECT COUNT(*) AS total
+                FROM asignaciones_supervision a
+                INNER JOIN pasantes p ON p.id = a.pasante_id
+                WHERE a.estado = 'activa'
+                  AND COALESCE(p.supervisor_id, 0) <> a.supervisor_id
+            ")->total ?? 0);
+            $this->reportarConteo(
+                "Asignaciones 'activa' cuyo supervisor_id no coincide con pasantes.supervisor_id",
+                $desincronizadas,
+                false
+            );
+        } else {
+            $this->reportarPendiente(
+                'Consistencia entre pasantes.supervisor_id y asignaciones_supervision',
+                '2026_12_09_000001_create_asignaciones_supervision_table'
+            );
+        }
 
-        $pasantesSinEstudiante = (int) (DB::selectOne('SELECT COUNT(*) AS total FROM pasantes WHERE estudiante_id IS NULL')->total ?? 0);
-        $this->reportarConteo(
-            'Pasantes con estudiante_id NULL (ejecuta php artisan pasantes:vincular-estudiantes)',
-            $pasantesSinEstudiante,
-            false
-        );
+        if ($schema->hasTable('pasantes') && $schema->hasColumn('pasantes', 'estudiante_id')) {
+            $pasantesSinEstudiante = (int) (DB::selectOne('SELECT COUNT(*) AS total FROM pasantes WHERE estudiante_id IS NULL')->total ?? 0);
+            $this->reportarConteo(
+                'Pasantes con estudiante_id NULL (ejecuta php artisan pasantes:vincular-estudiantes)',
+                $pasantesSinEstudiante,
+                false
+            );
+        } else {
+            $this->reportarPendiente('Pasantes con estudiante_id NULL', '2026_01_01_000004_create_pasantes_table');
+        }
 
         // 1c. Existencia de tablas heredadas (postulaciones / usuarios)
         $tablasHeredadas = [];
         foreach (['postulaciones', 'usuarios'] as $tablaLegacy) {
-            if (Schema::hasTable($tablaLegacy)) {
+            if ($schema->hasTable($tablaLegacy)) {
                 $tablasHeredadas[] = $tablaLegacy;
             }
         }
@@ -120,62 +152,80 @@ class DespliegueVerificarCommand extends Command
         }
 
         // 3. Usuarios con roles distintos de estudiante / supervisor / vice_decano
-        $rolesNoPermitidos = DB::table('users')
-            ->whereRaw("LOWER(TRIM(COALESCE(rol, ''))) NOT IN ('estudiante', 'pasante', 'supervisor', 'vice_decano')")
-            ->count();
-        $this->reportarConteo(
-            'Usuarios con rol distinto de estudiante, supervisor y vice_decano (quedarán sin acceso)',
-            $rolesNoPermitidos,
-            false
-        );
+        if ($schema->hasTable('users') && $schema->hasColumn('users', 'rol')) {
+            $rolesNoPermitidos = DB::table('users')
+                ->whereRaw("LOWER(TRIM(COALESCE(rol, ''))) NOT IN ('estudiante', 'pasante', 'supervisor', 'vice_decano')")
+                ->count();
+            $this->reportarConteo(
+                'Usuarios con rol distinto de estudiante, supervisor y vice_decano (quedarán sin acceso)',
+                $rolesNoPermitidos,
+                false
+            );
+        } else {
+            $this->reportarPendiente('Usuarios con rol no permitido', '2026_01_01_000001_create_users_table');
+        }
 
         // 4. Supervisores y vicedecanos sin registro activo en personal_administrativo
-        $adminSinPadronActivo = (int) (DB::selectOne("
-            SELECT COUNT(*) AS total
-            FROM users u
-            WHERE LOWER(TRIM(COALESCE(u.rol, ''))) IN ('supervisor', 'vice_decano')
-              AND NOT EXISTS (
-                  SELECT 1 FROM personal_administrativo pa
-                  WHERE LOWER(TRIM(COALESCE(pa.estado, ''))) = 'activo'
-                    AND (
-                        pa.user_id = u.id
-                        OR LOWER(TRIM(COALESCE(pa.correo_institucional, ''))) = LOWER(TRIM(COALESCE(u.correo_institucional, '')))
-                    )
-              )
-        ")->total ?? 0);
-        $this->reportarConteo(
-            'Supervisores/vicedecanos sin registro activo en personal_administrativo (perderán acceso)',
-            $adminSinPadronActivo,
-            false
-        );
+        if (
+            $schema->hasTable('users')
+            && $schema->hasTable('personal_administrativo')
+            && $schema->hasColumn('personal_administrativo', 'user_id')
+            && $schema->hasColumn('personal_administrativo', 'estado')
+        ) {
+            $adminSinPadronActivo = (int) (DB::selectOne("
+                SELECT COUNT(*) AS total
+                FROM users u
+                WHERE LOWER(TRIM(COALESCE(u.rol, ''))) IN ('supervisor', 'vice_decano')
+                  AND NOT EXISTS (
+                      SELECT 1 FROM personal_administrativo pa
+                      WHERE LOWER(TRIM(COALESCE(pa.estado, ''))) = 'activo'
+                        AND (
+                            pa.user_id = u.id
+                            OR LOWER(TRIM(COALESCE(pa.correo_institucional, ''))) = LOWER(TRIM(COALESCE(u.correo_institucional, '')))
+                        )
+                  )
+            ")->total ?? 0);
+            $this->reportarConteo(
+                'Supervisores/vicedecanos sin registro activo en personal_administrativo (perderán acceso)',
+                $adminSinPadronActivo,
+                false
+            );
+        } else {
+            $this->reportarPendiente(
+                'Supervisores/vicedecanos sin registro activo en personal_administrativo (columnas user_id y estado)',
+                '2026_12_08_000001_update_personal_administrativo_add_rol_estado_contacto'
+            );
+        }
 
         // 5. Pasantes inactivos en el padrón con pasantía en curso
-        $egresadosEnProceso = (int) (DB::selectOne("
-            SELECT COUNT(*) AS total
-            FROM pasantes p
-            INNER JOIN estudiantes e ON e.id = p.estudiante_id
-            WHERE e.es_estudiante_activo = ?
-              AND LOWER(TRIM(COALESCE(p.estado, ''))) = 'en_proceso'
-        ", [false])->total ?? 0);
-        $this->reportarConteo(
-            "Estudiantes inactivos en padrón (es_estudiante_activo=false) con pasantía 'en_proceso'",
-            $egresadosEnProceso,
-            false
-        );
+        if ($schema->hasTable('pasantes') && $schema->hasTable('estudiantes')) {
+            $egresadosEnProceso = (int) (DB::selectOne("
+                SELECT COUNT(*) AS total
+                FROM pasantes p
+                INNER JOIN estudiantes e ON e.id = p.estudiante_id
+                WHERE e.es_estudiante_activo = ?
+                  AND LOWER(TRIM(COALESCE(p.estado, ''))) = 'en_proceso'
+            ", [false])->total ?? 0);
+            $this->reportarConteo(
+                "Estudiantes inactivos en padrón (es_estudiante_activo=false) con pasantía 'en_proceso'",
+                $egresadosEnProceso,
+                false
+            );
+        }
 
         // 6. Correos con mayúsculas o espacios
-        $correosSuciosUsers = DB::table('users')
-            ->whereRaw('correo_institucional IS NOT NULL AND correo_institucional <> LOWER(TRIM(correo_institucional))')
-            ->count();
-        $correosSuciosEstP = DB::table('estudiantes')
-            ->whereRaw('correo_principal IS NOT NULL AND correo_principal <> LOWER(TRIM(correo_principal))')
-            ->count();
-        $correosSuciosEstS = DB::table('estudiantes')
-            ->whereRaw('correo_secundario IS NOT NULL AND correo_secundario <> LOWER(TRIM(correo_secundario))')
-            ->count();
-        $correosSuciosPersonal = DB::table('personal_administrativo')
-            ->whereRaw('correo_institucional IS NOT NULL AND correo_institucional <> LOWER(TRIM(correo_institucional))')
-            ->count();
+        $correosSuciosUsers = ($schema->hasTable('users') && $schema->hasColumn('users', 'correo_institucional'))
+            ? DB::table('users')->whereRaw('correo_institucional IS NOT NULL AND correo_institucional <> LOWER(TRIM(correo_institucional))')->count()
+            : 0;
+        $correosSuciosEstP = ($schema->hasTable('estudiantes') && $schema->hasColumn('estudiantes', 'correo_principal'))
+            ? DB::table('estudiantes')->whereRaw('correo_principal IS NOT NULL AND correo_principal <> LOWER(TRIM(correo_principal))')->count()
+            : 0;
+        $correosSuciosEstS = ($schema->hasTable('estudiantes') && $schema->hasColumn('estudiantes', 'correo_secundario'))
+            ? DB::table('estudiantes')->whereRaw('correo_secundario IS NOT NULL AND correo_secundario <> LOWER(TRIM(correo_secundario))')->count()
+            : 0;
+        $correosSuciosPersonal = ($schema->hasTable('personal_administrativo') && $schema->hasColumn('personal_administrativo', 'correo_institucional'))
+            ? DB::table('personal_administrativo')->whereRaw('correo_institucional IS NOT NULL AND correo_institucional <> LOWER(TRIM(correo_institucional))')->count()
+            : 0;
 
         $this->reportarConteo(
             'Correos con mayúsculas o espacios (users / est.principal / est.secundario / personal)',
@@ -184,7 +234,6 @@ class DespliegueVerificarCommand extends Command
         );
 
         // 7. Comprobaciones para migraciones del módulo de Estudiantes asignados y expediente
-        $schema = Schema::getFacadeRoot();
         if ($schema->hasTable('estudiantes') && $schema->hasColumn('estudiantes', 'condicion')) {
             $condicionesInvalidas = DB::table('estudiantes')
                 ->whereNotNull('condicion')
@@ -195,6 +244,11 @@ class DespliegueVerificarCommand extends Command
                 $condicionesInvalidas,
                 true
             );
+        } else {
+            $this->reportarPendiente(
+                'Valores inválidos en estudiantes.condicion (columna condicion)',
+                '2026_12_10_000001_create_estudiantes_asignados_schema'
+            );
         }
 
         if ($schema->hasTable('empresas')) {
@@ -203,6 +257,11 @@ class DespliegueVerificarCommand extends Command
                 'Duplicados en empresas.nombre_normalizado',
                 count($dupEmpresas),
                 true
+            );
+        } else {
+            $this->reportarPendiente(
+                'Duplicados en empresas.nombre_normalizado (tabla empresas)',
+                '2026_12_10_000001_create_estudiantes_asignados_schema'
             );
         }
 
@@ -236,6 +295,11 @@ class DespliegueVerificarCommand extends Command
         $this->info('RESULTADO: 0 bloqueantes. Apto para ejecutar migraciones y desplegar.');
 
         return self::SUCCESS;
+    }
+
+    private function reportarPendiente(string $descripcion, string $migracion): void
+    {
+        $this->line("[PENDIENTE] se crea en la migración {$migracion} ({$descripcion}).");
     }
 
     private function reportarConteo(string $descripcion, int $total, bool $esBloqueante): int

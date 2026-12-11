@@ -2,6 +2,13 @@
 
 namespace Tests\Feature;
 
+use App\Http\Controllers\CvController;
+use App\Http\Controllers\HistorialProgresoController;
+use App\Http\Controllers\InformeFinalController;
+use App\Http\Controllers\NotificacionController;
+use App\Http\Controllers\PasantiaController;
+use App\Http\Controllers\PortafolioController;
+use App\Http\Controllers\ReporteController;
 use App\Models\AsignacionSupervision;
 use App\Models\CodigoRecuperacion;
 use App\Models\CurriculumVitae;
@@ -16,6 +23,7 @@ use App\Models\Reporte;
 use App\Models\User;
 use App\Services\CvStorageService;
 use App\Services\JwtService;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
@@ -25,8 +33,11 @@ use Tests\TestCase;
 class Lote8CharacterizationTest extends TestCase
 {
     private User $estudiante;
+
     private User $supervisor;
+
     private array $headers;
+
     private array $supHeaders;
 
     protected function setUp(): void
@@ -39,7 +50,7 @@ class Lote8CharacterizationTest extends TestCase
         ]);
         $this->artisan('migrate');
 
-        $correoEst = 'ana.mejia' . bin2hex(random_bytes(4)) . '@ugb.edu.sv';
+        $correoEst = 'ana.mejia'.bin2hex(random_bytes(4)).'@ugb.edu.sv';
         Estudiante::create([
             'codigo_estudiante' => explode('@', $correoEst)[0],
             'nombres' => 'Ana',
@@ -58,7 +69,7 @@ class Lote8CharacterizationTest extends TestCase
             'estado' => 'activo',
         ]);
 
-        $correoSup = 'luis.sup' . bin2hex(random_bytes(4)) . '@ugb.edu.sv';
+        $correoSup = 'luis.sup'.bin2hex(random_bytes(4)).'@ugb.edu.sv';
         $this->supervisor = User::create([
             'nombres' => 'Luis',
             'apellidos' => 'Supervisor',
@@ -77,13 +88,13 @@ class Lote8CharacterizationTest extends TestCase
             'estado' => 'activo',
         ]);
 
-        $this->headers = ['Authorization' => 'Bearer ' . JwtService::generarToken($this->estudiante)];
-        $this->supHeaders = ['Authorization' => 'Bearer ' . JwtService::generarToken($this->supervisor)];
+        $this->headers = ['Authorization' => 'Bearer '.JwtService::generarToken($this->estudiante)];
+        $this->supHeaders = ['Authorization' => 'Bearer '.JwtService::generarToken($this->supervisor)];
     }
 
     public function test_historial_progreso_atributos_de_fecha_manejan_nulo_y_fecha_valida(): void
     {
-        $sinFecha = new HistorialProgreso();
+        $sinFecha = new HistorialProgreso;
         $this->assertSame('', $sinFecha->fecha_agrupada);
         $this->assertSame('', $sinFecha->fecha_hora_formateada);
 
@@ -94,11 +105,12 @@ class Lote8CharacterizationTest extends TestCase
 
     public function test_cv_storage_service_sincronizar_foto_usuario_cubre_existente_e_inexistente(): void
     {
-        $service = new CvStorageService();
+        $service = new CvStorageService;
         $intentosGuardado = [];
 
         User::saving(function (User $u) use (&$intentosGuardado) {
             $intentosGuardado[] = $u->id;
+
             return false; // Cancelar guardado antes de tocar columnas opcionales en SQLite
         });
 
@@ -132,20 +144,20 @@ class Lote8CharacterizationTest extends TestCase
 
     public function test_controladores_rechazan_user_id_nulo_cuando_falta_atributo_jwt(): void
     {
-        $reqSinJwt = \Illuminate\Http\Request::create('/api/test', 'GET');
+        $reqSinJwt = Request::create('/api/test', 'GET');
 
-        $this->assertSame(401, app(\App\Http\Controllers\HistorialProgresoController::class)->index($reqSinJwt)->getStatusCode());
-        $this->assertSame(401, app(\App\Http\Controllers\PasantiaController::class)->obtenerEstado($reqSinJwt)->getStatusCode());
-        $this->assertSame(401, app(\App\Http\Controllers\PortafolioController::class)->index($reqSinJwt)->getStatusCode());
-        $this->assertSame(401, app(\App\Http\Controllers\CvController::class)->obtener($reqSinJwt, 1)->getStatusCode());
-        $this->assertSame(401, app(\App\Http\Controllers\InformeFinalController::class)->index($reqSinJwt)->getStatusCode());
-        $this->assertSame(401, app(\App\Http\Controllers\ReporteController::class)->index($reqSinJwt)->getStatusCode());
-        $this->assertSame(401, app(\App\Http\Controllers\NotificacionController::class)->contador($reqSinJwt)->getStatusCode());
+        $this->assertSame(401, app(HistorialProgresoController::class)->index($reqSinJwt)->getStatusCode());
+        $this->assertSame(401, app(PasantiaController::class)->obtenerEstado($reqSinJwt)->getStatusCode());
+        $this->assertSame(401, app(PortafolioController::class)->index($reqSinJwt)->getStatusCode());
+        $this->assertSame(401, app(CvController::class)->obtener($reqSinJwt, 1)->getStatusCode());
+        $this->assertSame(401, app(InformeFinalController::class)->index($reqSinJwt)->getStatusCode());
+        $this->assertSame(401, app(ReporteController::class)->index($reqSinJwt)->getStatusCode());
+        $this->assertSame(401, app(NotificacionController::class)->contador($reqSinJwt)->getStatusCode());
     }
 
     public function test_recuperacion_password_ramas_usuario_y_codigo_invalido_o_inexistente(): void
     {
-        $noExiste = 'noexiste' . bin2hex(random_bytes(4)) . '@ugb.edu.sv';
+        $noExiste = 'noexiste'.bin2hex(random_bytes(4)).'@ugb.edu.sv';
 
         $this->postJson('/api/auth/verificar-correo-recuperacion', ['correo' => $noExiste])
             ->assertStatus(404)
@@ -226,7 +238,7 @@ class Lote8CharacterizationTest extends TestCase
 
     public function test_pasantia_controller_maneja_usuario_inexistente_y_relectura_de_fases(): void
     {
-        $correoVice = 'vicedecano.' . bin2hex(random_bytes(4)) . '@ugb.edu.sv';
+        $correoVice = 'vicedecano.'.bin2hex(random_bytes(4)).'@ugb.edu.sv';
         $vicedecano = User::create([
             'nombres' => 'Vicedecano',
             'apellidos' => 'Global',
@@ -244,30 +256,33 @@ class Lote8CharacterizationTest extends TestCase
             'rol' => 'vice_decano',
             'estado' => 'activo',
         ]);
-        $viceHeaders = ['Authorization' => 'Bearer ' . JwtService::generarToken($vicedecano)];
+        $viceHeaders = ['Authorization' => 'Bearer '.JwtService::generarToken($vicedecano)];
 
         $this->withHeaders($viceHeaders)
             ->getJson('/api/pasante/estado?user_id=999999')
             ->assertStatus(404);
 
         $this->withHeaders($viceHeaders)
-            ->getJson('/api/pasante/estado?correo=fantasma' . bin2hex(random_bytes(4)) . '@ugb.edu.sv')
+            ->getJson('/api/pasante/estado?correo=fantasma'.bin2hex(random_bytes(4)).'@ugb.edu.sv')
             ->assertStatus(404);
 
-        // Primera consulta crea Pasante; segunda consulta actualiza Pasante existente
+        // Primera consulta crea Pasante; segunda consulta conserva cálculo unificado (Fase 1: Inicio)
         $this->withHeaders($this->headers)
             ->getJson('/api/pasante/estado')
             ->assertStatus(200)
-            ->assertJsonPath('pasantia.fase_actual', 'Fase 1');
+            ->assertJsonPath('pasantia.fase_actual', 'Fase 1: Inicio');
 
-        $this->withHeaders($this->headers)
+        $resPasante = $this->withHeaders($this->headers)
             ->getJson('/api/pasante/estado')
             ->assertStatus(200)
-            ->assertJsonPath('pasantia.fase_actual', 'Fase 1');
+            ->assertJsonPath('pasantia.fase_actual', 'Fase 1: Inicio');
 
-        // Completar CV + Reporte + InformeFinal para cubrir $cfg['completado'] === true (fases 1..3) y evitar duplicacion
+        $pasanteId = (int) $resPasante->json('pasantia.id');
+
+        // Completar CV + Reporte + InformeFinal vinculados al pasante (Fase 3: Informe final) y luego finalizar (Fase 4: Finalizado)
         CurriculumVitae::create(['usuario_id' => $this->estudiante->id, 'titulo_cv' => 'CV F3', 'estado' => 'activo']);
         Reporte::create([
+            'pasante_id' => $pasanteId,
             'user_id' => $this->estudiante->id,
             'area_pasantia' => 'Sistemas',
             'nombre_pasante' => 'Ana Mejia',
@@ -279,6 +294,7 @@ class Lote8CharacterizationTest extends TestCase
             'evidencias' => [],
         ]);
         InformeFinal::create([
+            'pasante_id' => $pasanteId,
             'user_id' => $this->estudiante->id,
             'nombre_pasante' => 'Ana Mejia',
             'institucion' => 'UGB',
@@ -293,11 +309,14 @@ class Lote8CharacterizationTest extends TestCase
         $this->withHeaders($this->headers)
             ->getJson('/api/pasante/estado')
             ->assertStatus(200)
-            ->assertJsonPath('pasantia.fase_actual', 'Fase 4');
+            ->assertJsonPath('pasantia.fase_actual', 'Fase 3: Informe final');
+
+        Pasante::whereKey($pasanteId)->update(['estado' => 'completada']);
 
         $this->withHeaders($this->headers)
             ->getJson('/api/pasante/estado')
-            ->assertStatus(200);
+            ->assertStatus(200)
+            ->assertJsonPath('pasantia.fase_actual', 'Fase 4: Finalizado');
 
         $this->assertSame(1, Notificacion::where('user_id', $this->estudiante->id)->where('titulo', 'Fase 3 completada')->count());
     }
@@ -334,7 +353,7 @@ class Lote8CharacterizationTest extends TestCase
     public function test_auth_controller_cubre_ramas_login_verificar_correo_y_registro(): void
     {
         $this->postJson('/api/auth/login', [
-            'correo' => 'noexiste' . bin2hex(random_bytes(4)) . '@ugb.edu.sv',
+            'correo' => 'noexiste'.bin2hex(random_bytes(4)).'@ugb.edu.sv',
             'contrasena' => 'Secret123*',
         ])->assertStatus(404);
 
@@ -344,7 +363,7 @@ class Lote8CharacterizationTest extends TestCase
         ])->assertStatus(422);
 
         // No en padron
-        $fueraPadron = 'fuerapadron' . bin2hex(random_bytes(4)) . '@ugb.edu.sv';
+        $fueraPadron = 'fuerapadron'.bin2hex(random_bytes(4)).'@ugb.edu.sv';
         $this->postJson('/api/auth/verificar-correo', ['correo' => $fueraPadron])
             ->assertStatus(422);
         $this->postJson('/api/auth/registro', [
@@ -355,8 +374,8 @@ class Lote8CharacterizationTest extends TestCase
         ])->assertStatus(400);
 
         // Estudiante inactivo
-        $codInactivo = 'usss' . random_int(100000, 999999);
-        $correoInactivo = $codInactivo . '@ugb.edu.sv';
+        $codInactivo = 'usss'.random_int(100000, 999999);
+        $correoInactivo = $codInactivo.'@ugb.edu.sv';
         Estudiante::create([
             'codigo_estudiante' => $codInactivo,
             'nombres' => 'Inactivo',
@@ -376,7 +395,7 @@ class Lote8CharacterizationTest extends TestCase
         ])->assertStatus(403);
 
         // Personal administrativo disponible y registro exitoso
-        $correoPersonal = 'personal' . bin2hex(random_bytes(4)) . '@ugb.edu.sv';
+        $correoPersonal = 'personal'.bin2hex(random_bytes(4)).'@ugb.edu.sv';
         DB::table('personal_administrativo')->insert([
             'nombres' => 'Pedro',
             'apellidos' => 'Coord',
@@ -404,7 +423,7 @@ class Lote8CharacterizationTest extends TestCase
             ->assertStatus(200)
             ->assertJsonPath('tiene_cv', false);
 
-        $validPdf = 'data:application/pdf;base64,' . base64_encode("%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF");
+        $validPdf = 'data:application/pdf;base64,'.base64_encode("%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF");
         $res = $this->withHeaders($this->headers)->postJson('/api/cv/guardar', [
             'cv_id' => '',
             'pdf_base64' => $validPdf,
@@ -466,7 +485,7 @@ class Lote8CharacterizationTest extends TestCase
             ->assertJsonPath('data.reportes_disponibles.0.mes', 'Febrero');
 
         // Fallback por campo mes cuando fecha_inicio es nula en calcularScorePeriodoReporte
-        $ctrl = new \App\Http\Controllers\InformeFinalController();
+        $ctrl = new InformeFinalController;
         $rm = new \ReflectionMethod($ctrl, 'calcularScorePeriodoReporte');
         $score = $rm->invoke($ctrl, (object) ['fecha_inicio' => null, 'mes' => 'Febrero', 'periodo' => ''], ['febrero' => 2]);
         $this->assertSame(202602, $score);

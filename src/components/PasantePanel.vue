@@ -9,11 +9,12 @@ import {
   construirConfigContadorNotificaciones,
   construirConfigRespaldoNotificaciones,
   asegurarEstructuraFases,
-  calcularEstadosDesdeRespuestas,
+  obtenerBadgeEstadoFase,
   extraerFotoCvSettled
 } from '../utils/pasantia'
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
 import axios from 'axios'
+import { resolverSeccionAyudaDesdePanel } from '../utils/ayuda'
 
 import CvModulo from './CvModulo.vue'
 import ReportesModulo from './ReportesModulo.vue'
@@ -23,6 +24,8 @@ import HistorialModulo from './HistorialModulo.vue'
 import IaModulo from './IaModulo.vue'
 import ConfiguracionModulo from './ConfiguracionModulo.vue'
 import NotificacionesModulo from './NotificacionesModulo.vue'
+
+const AyudaModulo = defineAsyncComponent(() => import('./AyudaModulo.vue'))
 
 const emit = defineEmits(['logout'])
 
@@ -111,14 +114,14 @@ watch(fotoUsuario, (newVal) => {
 }, { immediate: true })
 
 const pasantidaInfo = ref({
-  fase_actual: 'Fase 1',
-  fases: {
-    fase_1: { nombre: 'Fase 1: Currículum', estado: 'pendiente' },
-    fase_2: { nombre: 'Fase 2: Aceptado', estado: 'pendiente' },
-    fase_3: { nombre: 'Fase 3: Prácticas', estado: 'pendiente' },
-    fase_4: { nombre: 'Fase 4: Informe final', estado: 'pendiente' }
-  }
+  fase_actual: 'Fase 1: Inicio',
+  fases: asegurarEstructuraFases(null)
 })
+
+const badgeFase1 = computed(() => obtenerBadgeEstadoFase(pasantidaInfo.value.fases?.fase_1?.estado))
+const badgeFase2 = computed(() => obtenerBadgeEstadoFase(pasantidaInfo.value.fases?.fase_2?.estado))
+const badgeFase3 = computed(() => obtenerBadgeEstadoFase(pasantidaInfo.value.fases?.fase_3?.estado))
+const badgeFase4 = computed(() => obtenerBadgeEstadoFase(pasantidaInfo.value.fases?.fase_4?.estado))
 
 const actualizarUsuarioDesdeRespuesta = (datosUsuario) => {
   if (!datosUsuario) return
@@ -129,42 +132,22 @@ const actualizarUsuarioDesdeRespuesta = (datosUsuario) => {
   localStorage.setItem('genesis_usuario', JSON.stringify(usuario.value))
 }
 
-const sincronizarFasesEnVivo = async (userId, correo, headers) => {
+const sincronizarFotoCvEnVivo = async (userId, correo, headers) => {
   try {
-    const [cvRes, repRes, infRes] = await Promise.allSettled([
-      axios.get(`/api/cv/obtener/${userId}`, { params: { correo }, headers }),
-      axios.get('/api/reportes', { params: { user_id: userId }, headers }),
-      axios.get('/api/informes-finales', { params: { user_id: userId }, headers })
-    ])
-
-    const fotoNorm = extraerFotoCvSettled(cvRes, normalizarUrlFoto)
+    const cvRes = await axios.get(`/api/cv/obtener/${userId}`, { params: { correo }, headers })
+    const fotoNorm = extraerFotoCvSettled({ status: 'fulfilled', value: cvRes }, normalizarUrlFoto)
     if (fotoNorm) {
       usuario.value.foto = fotoNorm
       usuario.value.foto_url = fotoNorm
       imgErrorPasante.value = false
       localStorage.setItem('genesis_usuario', JSON.stringify(usuario.value))
     }
-
-    pasantidaInfo.value.fases = asegurarEstructuraFases(pasantidaInfo.value.fases)
-    const fases = pasantidaInfo.value.fases
-    const estados = calcularEstadosDesdeRespuestas({
-      cvRes,
-      repRes,
-      infRes,
-      fases,
-      hasLocalCv: Boolean(localStorage.getItem('genesis_cv'))
-    })
-
-    fases.fase_1.estado = estados.fase_1
-    fases.fase_2.estado = estados.fase_2
-    fases.fase_3.estado = estados.fase_3
-    fases.fase_4.estado = estados.fase_4
   } catch (eLive) {
-    logger.warn('Error al verificar estado en vivo:', eLive)
+    logger.warn('Error al sincronizar foto de CV en vivo:', eLive)
   }
 }
 
-// Cargar estado de la pasantía y datos frescos del usuario desde la API con reactividad en vivo
+// Cargar estado de la pasantía y datos frescos del usuario desde la API (cálculo unificado en backend)
 const cargarEstadoPasantia = async () => {
   try {
     const userId = usuario.value?.id || usuario.value?.user_id || 0
@@ -177,12 +160,15 @@ const cargarEstadoPasantia = async () => {
       headers
     })
 
-    if (res.data?.pasantia?.fases) {
-      pasantidaInfo.value = res.data.pasantia
+    if (res.data?.pasantia) {
+      pasantidaInfo.value = {
+        ...res.data.pasantia,
+        fases: asegurarEstructuraFases(res.data.pasantia.fases)
+      }
     }
     actualizarUsuarioDesdeRespuesta(res.data?.usuario)
 
-    await sincronizarFasesEnVivo(userId, correo, headers)
+    await sincronizarFotoCvEnVivo(userId, correo, headers)
   } catch (err) {
     logger.warn('Usando estado inicial de pasantía:', err)
   }
@@ -190,7 +176,13 @@ const cargarEstadoPasantia = async () => {
 
 const reportesInformeFinalId = ref(null)
 const reportesDetalleId = ref(null)
+const ayudaSeccionInicial = ref('')
 let canalNotifPanel = null
+
+const abrirAyuda = (seccion = '') => {
+  ayudaSeccionInicial.value = typeof seccion === 'string' ? seccion : ''
+  navegarA('ayuda')
+}
 
 const navegarA = (item, subvista = null, targetId = null) => {
   const nav = resolverNavegacionPanel({
@@ -416,7 +408,34 @@ const handleLogout = () => {
             <span>Configuración</span>
           </button>
 
-          <!-- 8. Cerrar sesión (Integrado directamente en el menú de navegación para encajar sin corte) -->
+          <!-- 8. Ayuda -->
+          <button
+            type="button"
+            @click="abrirAyuda('')"
+            class="w-full flex items-center gap-4 px-7 py-2.5 text-[17px] font-medium transition-all cursor-pointer rounded-none text-left"
+            :class="itemActivo === 'ayuda' ? 'bg-[#000B58] text-white' : 'text-black hover:bg-gray-50'"
+          >
+            <svg
+              aria-hidden="true"
+              xmlns="http://www.w3.org/2000/svg"
+              width="22"
+              height="22"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              class="shrink-0"
+            >
+              <circle cx="12" cy="12" r="10" />
+              <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+              <path d="M12 17h.01" />
+            </svg>
+            <span>Ayuda</span>
+          </button>
+
+          <!-- 9. Cerrar sesión (Integrado directamente en el menú de navegación para encajar sin corte) -->
           <button 
             @click="handleLogout"
             class="w-full flex items-center gap-4 px-7 py-2.5 text-[17px] font-medium text-black hover:bg-gray-50 transition-all cursor-pointer rounded-none text-left"
@@ -436,6 +455,23 @@ const handleLogout = () => {
     <!-- CONTENIDO PRINCIPAL (DERECHA) -->
     <main class="flex-1 p-8 overflow-y-auto">
       
+      <!-- Botón contextual de ayuda para las pantallas internas -->
+      <div
+        v-if="itemActivo !== 'inicio' && itemActivo !== 'ayuda'"
+        class="flex justify-end mb-3"
+      >
+        <button
+          type="button"
+          @click="abrirAyuda(resolverSeccionAyudaDesdePanel(itemActivo))"
+          aria-label="Abrir ayuda de esta sección"
+          title="Ayuda de esta sección"
+          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#000B58]/30 bg-white text-[#000B58] hover:bg-[#000B58] hover:text-white text-xs font-semibold transition-colors cursor-pointer shadow-xs focus:outline-none focus:ring-2 focus:ring-[#000B58]/40"
+        >
+          <span aria-hidden="true">?</span>
+          <span>Ayuda</span>
+        </button>
+      </div>
+
       <!-- COMPONENTES DE MÓDULOS EN DESARROLLO -->
       <CvModulo v-if="itemActivo === 'cv'" @volver="navegarA('inicio')" />
       <ReportesModulo 
@@ -457,6 +493,11 @@ const handleLogout = () => {
         @volver="navegarA('inicio')" 
         @navegar="navegarA" 
         @actualizar-contador="cargarContadorNotificaciones" 
+      />
+      <AyudaModulo
+        v-else-if="itemActivo === 'ayuda'"
+        :seccion-inicial="ayudaSeccionInicial"
+        @volver="navegarA('inicio')"
       />
 
       <!-- VISTA PRINCIPAL (INICIO / DASHBOARD) -->
@@ -491,6 +532,15 @@ const handleLogout = () => {
 
           <!-- BLOQUE DE PERFIL SUPERIOR DERECHO -->
           <div class="shrink-0 flex items-center justify-end gap-3 px-2 py-1">
+            <button
+              type="button"
+              @click="abrirAyuda('inicio')"
+              aria-label="Abrir ayuda de inicio"
+              title="Ayuda de esta sección"
+              class="w-9 h-9 rounded-full border border-[#000B58]/30 bg-white text-[#000B58] hover:bg-[#000B58] hover:text-white font-semibold text-sm flex items-center justify-center transition-colors cursor-pointer shrink-0 focus:outline-none focus:ring-2 focus:ring-[#000B58]/40"
+            >
+              ?
+            </button>
             <div class="text-right">
               <div class="text-sm font-bold text-gray-900 leading-tight whitespace-nowrap">
                 {{ nombreCompleto }}
@@ -517,117 +567,87 @@ const handleLogout = () => {
           </div>
         </div>
 
-        <!-- 2. TARJETA "ESTADO DE MI PASANTÍA" -->
+        <!-- 2. TARJETA "FASES DE MI PASANTÍA:" -->
         <div class="bg-white rounded-[16px] p-6 shadow-xs border border-gray-200/80 mb-8">
           <div class="flex items-center justify-between mb-6">
             <h2 class="text-sm font-bold text-gray-900 tracking-tight">
-              Estado de mi pasantía
+              Fases de mi pasantía:
             </h2>
           </div>
 
-          <!-- 4 Fases Horizontales con Estados Dinámicos en Vivo -->
-          <div class="grid grid-cols-4 gap-4 text-center items-start">
-            
-            <!-- Fase 1: Currículum -->
+          <!-- 4 Fases Horizontales calculadas por ExpedientePasanteService -->
+          <div class="grid grid-cols-4 gap-2 sm:gap-4 text-center items-start">
+            <!-- Fase 1: Inicio -->
             <div @click="navegarA('cv')" class="flex flex-col items-center cursor-pointer group">
-              <div class="mb-2">
-                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 21 21" fill="none">
-                  <path d="M5.70176 18.098C5.30476 18.098 4.97354 17.9653 4.7081 17.6998C4.44266 17.4344 4.30966 17.1032 4.30908 16.7062V3.97727C4.30908 3.58084 4.44209 3.2499 4.7081 2.98447C4.97411 2.71903 5.30533 2.58602 5.70176 2.58545H12.4963L16.3744 6.46359V9.39718C16.0883 9.43567 15.8211 9.523 15.5729 9.65917C15.3247 9.79534 15.0949 9.96885 14.8835 10.1797L9.71262 15.329V18.098H5.70176ZM11.7672 18.098V16.1934L16.3632 11.6198C16.4482 11.5451 16.5364 11.4905 16.6278 11.456C16.7197 11.4204 16.8116 11.4026 16.9035 11.4026C16.9983 11.4026 17.0943 11.421 17.1914 11.4578C17.2891 11.4951 17.3747 11.5508 17.4482 11.625L18.2454 12.4385C18.316 12.5235 18.3701 12.612 18.4074 12.7039C18.4442 12.7953 18.4626 12.8869 18.4626 12.9789C18.4626 13.0708 18.445 13.1633 18.41 13.2564C18.3749 13.3494 18.3204 13.4385 18.2462 13.5235L13.6709 18.098H11.7672ZM16.9035 13.8019L17.7007 12.978L16.9035 12.1653L16.0848 12.984L16.9035 13.8019ZM12.0654 6.89449H15.5126L12.0654 3.44726V6.89449Z" fill="black"/>
+              <div class="mb-2 text-gray-500">
+                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 21 21" fill="none" aria-hidden="true">
+                  <path d="M5.70176 18.098C5.30476 18.098 4.97354 17.9653 4.7081 17.6998C4.44266 17.4344 4.30966 17.1032 4.30908 16.7062V3.97727C4.30908 3.58084 4.44209 3.2499 4.7081 2.98447C4.97411 2.71903 5.30533 2.58602 5.70176 2.58545H12.4963L16.3744 6.46359V9.39718C16.0883 9.43567 15.8211 9.523 15.5729 9.65917C15.3247 9.79534 15.0949 9.96885 14.8835 10.1797L9.71262 15.329V18.098H5.70176ZM11.7672 18.098V16.1934L16.3632 11.6198C16.4482 11.5451 16.5364 11.4905 16.6278 11.456C16.7197 11.4204 16.8116 11.4026 16.9035 11.4026C16.9983 11.4026 17.0943 11.421 17.1914 11.4578C17.2891 11.4951 17.3747 11.5508 17.4482 11.625L18.2454 12.4385C18.316 12.5235 18.3701 12.612 18.4074 12.7039C18.4442 12.7953 18.4626 12.8869 18.4626 12.9789C18.4626 13.0708 18.445 13.1633 18.41 13.2564C18.3749 13.3494 18.3204 13.4385 18.2462 13.5235L13.6709 18.098H11.7672ZM16.9035 13.8019L17.7007 12.978L16.9035 12.1653L16.0848 12.984L16.9035 13.8019ZM12.0654 6.89449H15.5126L12.0654 3.44726V6.89449Z" fill="currentColor"/>
                 </svg>
               </div>
-              <span class="text-xs font-bold text-gray-800 mb-1.5 group-hover:text-[#000B58]">Fase 1: Currículum</span>
-              <span 
-                v-if="pasantidaInfo.fases?.fase_1?.estado === 'completado'" 
-                class="inline-flex items-center gap-1 px-3 py-0.5 rounded-full text-[11px] font-semibold bg-[#10b981] text-black shadow-xs"
-              >
-                ✓ Completado
+              <span class="text-xs font-bold text-gray-800 mb-1.5 group-hover:text-[#000B58]">
+                {{ pasantidaInfo.fases?.fase_1?.nombre || 'Fase 1: Inicio' }}
               </span>
-              <span 
-                v-else 
-                class="inline-flex items-center px-3 py-0.5 rounded-full text-[11px] font-semibold bg-gray-200 text-gray-700"
+              <span
+                class="inline-flex items-center gap-1 px-3 py-0.5 rounded-full text-[11px] font-semibold"
+                :class="badgeFase1.clase"
               >
-                Pendiente
+                {{ badgeFase1.texto }}
               </span>
             </div>
 
-            <!-- Fase 2: Aceptado -->
-            <div class="flex flex-col items-center">
-              <div class="mb-2">
-                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 33 33" fill="none">
-                  <path d="M9.097 28.875C8.46358 28.875 7.93512 28.6632 7.51162 28.2397C7.08812 27.8162 6.87592 27.2878 6.875 26.6544V6.34562C6.875 5.71312 7.08721 5.18512 7.51162 4.76163C7.93604 4.33813 8.4645 4.12592 9.097 4.125H19.9375L26.125 10.3125V14.993C25.6685 15.0544 25.2423 15.1937 24.8462 15.411C24.4502 15.6282 24.0836 15.9051 23.7463 16.2415L15.4963 24.4571V28.875H9.097ZM18.7743 28.875V25.8363L26.1071 18.5391C26.2428 18.42 26.3835 18.3329 26.5293 18.2779C26.6759 18.221 26.8226 18.1926 26.9692 18.1926C27.1205 18.1926 27.2736 18.222 27.4285 18.2806C27.5843 18.3402 27.7209 18.4291 27.8383 18.5474L29.1101 19.8454C29.2229 19.981 29.309 20.1222 29.3686 20.2689C29.4273 20.4146 29.4566 20.5608 29.4566 20.7075C29.4566 20.8542 29.4287 21.0017 29.3727 21.1502C29.3168 21.2987 29.2298 21.4408 29.1115 21.5765L21.8116 28.875H18.7743ZM26.9692 22.0206L28.2411 20.7061L26.9692 19.4095L25.663 20.7157L26.9692 22.0206ZM19.25 11H24.75L19.25 5.5V11Z" fill="black" fill-opacity="0.7"/>
+            <!-- Fase 2: Proceso -->
+            <div @click="navegarA('reportes')" class="flex flex-col items-center cursor-pointer group">
+              <div class="mb-2 text-gray-500">
+                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 33 33" fill="none" aria-hidden="true">
+                  <path d="M9.097 28.875C8.46358 28.875 7.93512 28.6632 7.51162 28.2397C7.08812 27.8162 6.87592 27.2878 6.875 26.6544V6.34562C6.875 5.71312 7.08721 5.18512 7.51162 4.76163C7.93604 4.33813 8.4645 4.12592 9.097 4.125H19.9375L26.125 10.3125V14.993C25.6685 15.0544 25.2423 15.1937 24.8462 15.411C24.4502 15.6282 24.0836 15.9051 23.7463 16.2415L15.4963 24.4571V28.875H9.097ZM18.7743 28.875V25.8363L26.1071 18.5391C26.2428 18.42 26.3835 18.3329 26.5293 18.2779C26.6759 18.221 26.8226 18.1926 26.9692 18.1926C27.1205 18.1926 27.2736 18.222 27.4285 18.2806C27.5843 18.3402 27.7209 18.4291 27.8383 18.5474L29.1101 19.8454C29.2229 19.981 29.309 20.1222 29.3686 20.2689C29.4273 20.4146 29.4566 20.5608 29.4566 20.7075C29.4566 20.8542 29.4287 21.0017 29.3727 21.1502C29.3168 21.2987 29.2298 21.4408 29.1115 21.5765L21.8116 28.875H18.7743ZM26.9692 22.0206L28.2411 20.7061L26.9692 19.4095L25.663 20.7157L26.9692 22.0206ZM19.25 11H24.75L19.25 5.5V11Z" fill="currentColor"/>
                 </svg>
               </div>
-              <span class="text-xs font-bold text-gray-800 mb-1.5">Fase 2: Aceptado</span>
-              <span 
-                v-if="pasantidaInfo.fases?.fase_2?.estado === 'completado'" 
-                class="inline-flex items-center gap-1 px-3 py-0.5 rounded-full text-[11px] font-semibold bg-[#10b981] text-black shadow-xs"
-              >
-                ✓ Completado
+              <span class="text-xs font-bold text-gray-800 mb-1.5 group-hover:text-[#000B58]">
+                {{ pasantidaInfo.fases?.fase_2?.nombre || 'Fase 2: Proceso' }}
               </span>
-              <span 
-                v-else 
-                class="inline-flex items-center px-3 py-0.5 rounded-full text-[11px] font-semibold bg-gray-200 text-gray-700"
+              <span
+                class="inline-flex items-center gap-1 px-3 py-0.5 rounded-full text-[11px] font-semibold"
+                :class="badgeFase2.clase"
               >
-                Pendiente
+                {{ badgeFase2.texto }}
               </span>
             </div>
 
-            <!-- Fase 3: Prácticas -->
-            <div class="flex flex-col items-center">
-              <div class="mb-2">
-                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 21 21" fill="none">
-                  <path d="M5.70176 18.098C5.30476 18.098 4.97354 17.9653 4.7081 17.6998C4.44266 17.4344 4.30966 17.1032 4.30908 16.7062V3.97727C4.30908 3.58084 4.44209 3.2499 4.7081 2.98447C4.97411 2.71903 5.30533 2.58602 5.70176 2.58545H12.4963L16.3744 6.46359V9.39718C16.0883 9.43567 15.8211 9.523 15.5729 9.65917C15.3247 9.79534 15.0949 9.96885 14.8835 10.1797L9.71262 15.329V18.098H5.70176ZM11.7672 18.098V16.1934L16.3632 11.6198C16.4482 11.5451 16.5364 11.4905 16.6278 11.456C16.7197 11.4204 16.8116 11.4026 16.9035 11.4026C16.9983 11.4026 17.0943 11.421 17.1914 11.4578C17.2891 11.4951 17.3747 11.5508 17.4482 11.625L18.2454 12.4385C18.316 12.5235 18.3701 12.612 18.4074 12.7039C18.4442 12.7953 18.4626 12.8869 18.4626 12.9789C18.4626 13.0708 18.445 13.1633 18.41 13.2564C18.3749 13.3494 18.3204 13.4385 18.2462 13.5235L13.6709 18.098H11.7672ZM16.9035 13.8019L17.7007 12.978L16.9035 12.1653L16.0848 12.984L16.9035 13.8019ZM12.0654 6.89449H15.5126L12.0654 3.44726V6.89449Z" fill="black"/>
-                </svg>
-              </div>
-              <span class="text-xs font-bold text-gray-800 mb-1.5">Fase 3: Prácticas</span>
-              <span 
-                v-if="pasantidaInfo.fases?.fase_3?.estado === 'completado'" 
-                class="inline-flex items-center gap-1 px-3 py-0.5 rounded-full text-[11px] font-semibold bg-[#10b981] text-black shadow-xs"
-              >
-                ✓ Completado
-              </span>
-              <span 
-                v-else-if="pasantidaInfo.fases?.fase_3?.estado === 'en_revision'" 
-                class="inline-flex items-center gap-1 px-3 py-0.5 rounded-full text-[11px] font-semibold bg-[#FFC071] text-gray-900 shadow-xs"
-              >
-                ✓ Completado
-              </span>
-              <span 
-                v-else 
-                class="inline-flex items-center px-3 py-0.5 rounded-full text-[11px] font-semibold bg-gray-200 text-gray-700"
-              >
-                Pendiente
-              </span>
-            </div>
-
-            <!-- Fase 4: Informe final -->
+            <!-- Fase 3: Informe final -->
             <div @click="abrirInformeFinal" class="flex flex-col items-center cursor-pointer group">
-              <div class="mb-2">
-                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 21 21" fill="none">
-                  <path d="M5.70176 18.098C5.30476 18.098 4.97354 17.9653 4.7081 17.6998C4.44266 17.4344 4.30966 17.1032 4.30908 16.7062V3.97727C4.30908 3.58084 4.44209 3.2499 4.7081 2.98447C4.97411 2.71903 5.30533 2.58602 5.70176 2.58545H12.4963L16.3744 6.46359V9.39718C16.0883 9.43567 15.8211 9.523 15.5729 9.65917C15.3247 9.79534 15.0949 9.96885 14.8835 10.1797L9.71262 15.329V18.098H5.70176ZM11.7672 18.098V16.1934L16.3632 11.6198C16.4482 11.5451 16.5364 11.4905 16.6278 11.456C16.7197 11.4204 16.8116 11.4026 16.9035 11.4026C16.9983 11.4026 17.0943 11.421 17.1914 11.4578C17.2891 11.4951 17.3747 11.5508 17.4482 11.625L18.2454 12.4385C18.316 12.5235 18.3701 12.612 18.4074 12.7039C18.4442 12.7953 18.4626 12.8869 18.4626 12.9789C18.4626 13.0708 18.445 13.1633 18.41 13.2564C18.3749 13.3494 18.3204 13.4385 18.2462 13.5235L13.6709 18.098H11.7672ZM16.9035 13.8019L17.7007 12.978L16.9035 12.1653L16.0848 12.984L16.9035 13.8019ZM12.0654 6.89449H15.5126L12.0654 3.44726V6.89449Z" fill="black"/>
+              <div class="mb-2 text-gray-500">
+                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 21 21" fill="none" aria-hidden="true">
+                  <path d="M5.70176 18.098C5.30476 18.098 4.97354 17.9653 4.7081 17.6998C4.44266 17.4344 4.30966 17.1032 4.30908 16.7062V3.97727C4.30908 3.58084 4.44209 3.2499 4.7081 2.98447C4.97411 2.71903 5.30533 2.58602 5.70176 2.58545H12.4963L16.3744 6.46359V9.39718C16.0883 9.43567 15.8211 9.523 15.5729 9.65917C15.3247 9.79534 15.0949 9.96885 14.8835 10.1797L9.71262 15.329V18.098H5.70176ZM11.7672 18.098V16.1934L16.3632 11.6198C16.4482 11.5451 16.5364 11.4905 16.6278 11.456C16.7197 11.4204 16.8116 11.4026 16.9035 11.4026C16.9983 11.4026 17.0943 11.421 17.1914 11.4578C17.2891 11.4951 17.3747 11.5508 17.4482 11.625L18.2454 12.4385C18.316 12.5235 18.3701 12.612 18.4074 12.7039C18.4442 12.7953 18.4626 12.8869 18.4626 12.9789C18.4626 13.0708 18.445 13.1633 18.41 13.2564C18.3749 13.3494 18.3204 13.4385 18.2462 13.5235L13.6709 18.098H11.7672ZM16.9035 13.8019L17.7007 12.978L16.9035 12.1653L16.0848 12.984L16.9035 13.8019ZM12.0654 6.89449H15.5126L12.0654 3.44726V6.89449Z" fill="currentColor"/>
                 </svg>
               </div>
-              <span class="text-xs font-bold text-gray-800 mb-1.5 group-hover:text-[#000B58]">Fase 4: Informe final</span>
-              <span 
-                v-if="pasantidaInfo.fases?.fase_4?.estado === 'completado'" 
-                class="inline-flex items-center gap-1 px-3 py-0.5 rounded-full text-[11px] font-semibold bg-[#10b981] text-black shadow-xs"
-              >
-                ✓ Completado
+              <span class="text-xs font-bold text-gray-800 mb-1.5 group-hover:text-[#000B58]">
+                {{ pasantidaInfo.fases?.fase_3?.nombre || 'Fase 3: Informe final' }}
               </span>
-              <span 
-                v-else-if="pasantidaInfo.fases?.fase_4?.estado === 'en_revision'" 
-                class="inline-flex items-center gap-1 px-3 py-0.5 rounded-full text-[11px] font-semibold bg-[#FFC071] text-gray-900 shadow-xs"
+              <span
+                class="inline-flex items-center gap-1 px-3 py-0.5 rounded-full text-[11px] font-semibold"
+                :class="badgeFase3.clase"
               >
-                ✓ Completado
-              </span>
-              <span 
-                v-else 
-                class="inline-flex items-center px-3 py-0.5 rounded-full text-[11px] font-semibold bg-gray-200 text-gray-700"
-              >
-                Pendiente
+                {{ badgeFase3.texto }}
               </span>
             </div>
 
+            <!-- Fase 4: Finalizado -->
+            <div @click="navegarA('historial')" class="flex flex-col items-center cursor-pointer group">
+              <div class="mb-2 text-gray-500">
+                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 21 21" fill="none" aria-hidden="true">
+                  <path d="M5.70176 18.098C5.30476 18.098 4.97354 17.9653 4.7081 17.6998C4.44266 17.4344 4.30966 17.1032 4.30908 16.7062V3.97727C4.30908 3.58084 4.44209 3.2499 4.7081 2.98447C4.97411 2.71903 5.30533 2.58602 5.70176 2.58545H12.4963L16.3744 6.46359V9.39718C16.0883 9.43567 15.8211 9.523 15.5729 9.65917C15.3247 9.79534 15.0949 9.96885 14.8835 10.1797L9.71262 15.329V18.098H5.70176ZM11.7672 18.098V16.1934L16.3632 11.6198C16.4482 11.5451 16.5364 11.4905 16.6278 11.456C16.7197 11.4204 16.8116 11.4026 16.9035 11.4026C16.9983 11.4026 17.0943 11.421 17.1914 11.4578C17.2891 11.4951 17.3747 11.5508 17.4482 11.625L18.2454 12.4385C18.316 12.5235 18.3701 12.612 18.4074 12.7039C18.4442 12.7953 18.4626 12.8869 18.4626 12.9789C18.4626 13.0708 18.445 13.1633 18.41 13.2564C18.3749 13.3494 18.3204 13.4385 18.2462 13.5235L13.6709 18.098H11.7672ZM16.9035 13.8019L17.7007 12.978L16.9035 12.1653L16.0848 12.984L16.9035 13.8019ZM12.0654 6.89449H15.5126L12.0654 3.44726V6.89449Z" fill="currentColor"/>
+                </svg>
+              </div>
+              <span class="text-xs font-bold text-gray-800 mb-1.5 group-hover:text-[#000B58]">
+                {{ pasantidaInfo.fases?.fase_4?.nombre || 'Fase 4: Finalizado' }}
+              </span>
+              <span
+                class="inline-flex items-center gap-1 px-3 py-0.5 rounded-full text-[11px] font-semibold"
+                :class="badgeFase4.clase"
+              >
+                {{ badgeFase4.texto }}
+              </span>
+            </div>
           </div>
         </div>
 

@@ -338,6 +338,67 @@ class ExpedientePasanteService
     }
 
     /**
+     * Calcula la fase vigente y el desglose de las 4 fases para el panel del pasante
+     * utilizando la misma regla única de supervisión.
+     *
+     * @return array{
+     *     fase_vigente: array{codigo: string, etiqueta: string, numero: int, finalizado: bool},
+     *     fases: array<string, array{codigo: string, numero: int, nombre: string, etiqueta: string, estado: string}>
+     * }
+     */
+    public function calcularDetalleFasesPanel(Pasante $pasante): array
+    {
+        $estadosInforme = array_map(
+            static fn (string $estado): string => mb_strtolower(trim($estado), 'UTF-8'),
+            self::ESTADOS_INFORME_EN_REVISION
+        );
+
+        $tieneInformePendiente = InformeFinal::query()
+            ->where('pasante_id', $pasante->id)
+            ->whereIn(DB::raw("LOWER(TRIM(COALESCE(estado, '')))"), $estadosInforme)
+            ->exists();
+
+        $tieneReporteEnviado = Reporte::query()
+            ->where('pasante_id', $pasante->id)
+            ->whereRaw("TRIM(COALESCE(estado, '')) <> ''")
+            ->whereRaw("LOWER(TRIM(estado)) <> 'borrador'")
+            ->exists();
+
+        $faseVigente = $this->calcularFase($pasante, $tieneInformePendiente, $tieneReporteEnviado);
+        $finalizado = mb_strtolower(trim((string) $pasante->estado), 'UTF-8') === 'completada';
+        $numeroActual = (int) (self::CATALOGO_FASES[$faseVigente['codigo']]['numero'] ?? 1);
+
+        $fases = [];
+        foreach (self::CATALOGO_FASES as $codigo => $meta) {
+            $numero = (int) $meta['numero'];
+            $estadoCard = match (true) {
+                $finalizado => 'completado',
+                $numero < $numeroActual => 'completado',
+                $numero === $numeroActual => 'en_proceso',
+                default => 'pendiente',
+            };
+
+            $fases[$codigo] = [
+                'codigo' => $meta['codigo'],
+                'numero' => $numero,
+                'nombre' => $meta['etiqueta'],
+                'etiqueta' => $meta['etiqueta'],
+                'estado' => $estadoCard,
+            ];
+        }
+
+        return [
+            'fase_vigente' => [
+                'codigo' => $faseVigente['codigo'],
+                'etiqueta' => $faseVigente['etiqueta'],
+                'numero' => $numeroActual,
+                'finalizado' => $finalizado,
+            ],
+            'fases' => $fases,
+        ];
+    }
+
+    /**
      * Resuelve el área de pasantía desde pasantes.area_id o pasantes.area_otro (Decisión 2 nueva).
      */
     public function calcularArea(Pasante $pasante): string

@@ -1,6 +1,7 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
 import authService from '../services/authService'
+import AyudaPublicaPanel from './common/AyudaPublicaPanel.vue'
 import {
   esCorreoSintaxisValida,
   esCorreoInstitucionalUgb,
@@ -9,6 +10,8 @@ import {
 } from '../utils/authForms'
 
 const emit = defineEmits(['close', 'abrir-registro', 'login-exitoso', 'olvide-contrasena'])
+
+const mostrarAyuda = ref(false)
 
 // Datos del formulario
 const form = ref({
@@ -81,9 +84,9 @@ const handleOlvideContrasena = () => {
       <!-- Botón de regreso / cerrar (Flecha izquierda arriba) -->
       <button 
         type="button" 
-        @click="emit('close')"
+        @click="mostrarAyuda ? (mostrarAyuda = false) : emit('close')"
         class="absolute top-6 left-6 text-gray-800 hover:text-black p-1 rounded-full hover:bg-gray-100 transition-colors cursor-pointer"
-        title="Regresar"
+        :title="mostrarAyuda ? 'Volver al formulario' : 'Regresar'"
         id="btn-close-login"
       >
         <svg xmlns="http://www.w3.org/2000/svg" width="25" height="18" viewBox="0 0 25 18" fill="none">
@@ -100,6 +103,12 @@ const handleOlvideContrasena = () => {
         />
       </div>
 
+      <AyudaPublicaPanel
+        v-if="mostrarAyuda"
+        @volver="mostrarAyuda = false"
+      />
+
+      <template v-else>
       <!-- Título y Subtítulo -->
       <div class="text-center mb-5">
         <h2 class="text-[26px] font-bold text-gray-950 font-serif tracking-tight" style="font-family: 'Lora', Georgia, serif;">
@@ -218,7 +227,7 @@ const handleOlvideContrasena = () => {
         </div>
 
         <!-- Footer: ¿No tienes cuenta? Crear una cuenta -->
-        <div class="text-center mt-2">
+        <div class="text-center mt-2 space-y-2">
           <p class="text-xs text-gray-900">
             ¿No tienes cuenta? 
             <button 
@@ -230,9 +239,20 @@ const handleOlvideContrasena = () => {
               Crear una cuenta
             </button>
           </p>
+          <p class="text-xs">
+            <button
+              type="button"
+              :disabled="estadoLogin.loading"
+              @click="mostrarAyuda = true"
+              class="text-[#00589B] underline font-medium hover:text-[#004073] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              ¿Necesitas ayuda?
+            </button>
+          </p>
         </div>
 
       </form>
+      </template>
 
     </div>
   </div>
