@@ -12,7 +12,10 @@ pool:
   vmImage: 'ubuntu-latest'
 
 variables:
-  APP_URL: 'https://genesis-profesional.ugb.edu.sv'
+  # Entorno de pruebas en Azure (máquina propia): aquí sí se permiten k6 y ZAP.
+  PRUEBAS_URL: 'https://pruebas.genesis-profesional.com'
+  # Sitio público en Vercel: solo Lighthouse (Vercel no permite carga ni escaneos en su plan gratuito).
+  PRODUCCION_URL: 'https://www.genesis-profesional.com'
 
 stages:
   # -----------------------------------------------------------
@@ -72,57 +75,134 @@ stages:
             displayName: 'Instalar paquetes Composer y auditar dependencias'
 
   # -----------------------------------------------------------
-  # ETAPA 2: Pruebas Post-Despliegue (k6 y OWASP ZAP)
+  # ETAPA 2: Pruebas después del despliegue sobre el entorno de pruebas (Azure)
   # -----------------------------------------------------------
-  - stage: PostDeploymentTests
-    displayName: 'Pruebas Post-Despliegue (k6 y DAST)'
+  - stage: PruebasEntorno
+    displayName: 'Pruebas post-despliegue en pruebas.genesis-profesional.com (k6, ZAP y Lighthouse)'
     dependsOn: BuildAndQuality
     condition: succeeded()
     jobs:
-      - job: SmokeAndSecurity
-        displayName: 'Carga Ligera (k6) y Escaneo Baseline (ZAP)'
-        continueOnError: true
+      - job: Pruebas
+        displayName: 'k6, OWASP ZAP y Lighthouse'
+        timeoutInMinutes: 30
         steps:
           - checkout: self
 
-          # Generación del test de k6 mediante script Python/Node nativo (cero errores de EOF)
-          - script: |
-              python3 -c "
-              code = '''import http from \"k6/http\";
-              import { sleep } from \"k6\";
-              export const options = { thresholds: { http_req_failed: [\"rate<0.05\"] } };
-              export default function () {
-                try { http.get(\"$APP_URL\"); } catch (e) {}
-                sleep(1);
-              }'''
-              with open('test-smoke.js', 'w') as f:
-                f.write(code)
-              "
-              echo "Script test-smoke.js generado con éxito."
-              docker run --rm -v $(System.DefaultWorkingDirectory):/scripts -w /scripts grafana/k6 run --duration 10s --vus 5 test-smoke.js || true
-            env:
-              APP_URL: $(APP_URL)
-            displayName: 'Ejecutar k6 post-despliegue'
-            continueOnError: true
+          - task: NodeTool@0
+            inputs:
+              versionSpec: '22.x'
+            displayName: 'Instalar Node.js v22'
 
-          # Escaneo OWASP ZAP Baseline garantizado
           - script: |
-              mkdir -p $(System.DefaultWorkingDirectory)/zap-reports
-              docker run --rm -v $(System.DefaultWorkingDirectory)/zap-reports:/zap/wrk/:rw \
+              mkdir -p reportes
+              chmod 777 reportes
+              for i in $(seq 1 20); do
+                if curl -s --max-time 70 "$(PRUEBAS_URL)/api/health" | grep -q '"status":"ok"'; then
+                  echo "$(PRUEBAS_URL) responde."
+                  exit 0
+                fi
+                echo "Intento $i: todavía no responde."
+                sleep 15
+              done
+              echo "ERROR: $(PRUEBAS_URL)/api/health no respondió."
+              exit 1
+            displayName: 'Comprobar que el sitio responde'
+
+          # Si un umbral de k6-smoke.js no se cumple, este paso queda en rojo.
+          - script: |
+              docker run --rm \
+                -v "$(System.DefaultWorkingDirectory)/tests/performance:/scripts:ro" \
+                -v "$(System.DefaultWorkingDirectory)/reportes:/reportes" \
+                -e APP_URL="$(PRUEBAS_URL)" \
+                -e K6_WEB_DASHBOARD=true \
+                -e K6_WEB_DASHBOARD_EXPORT=/reportes/k6-reporte.html \
+                grafana/k6:2.4.0 run /scripts/k6-smoke.js
+            displayName: 'k6: 10 usuarios durante 1 minuto (con umbrales)'
+
+          # -I: las alertas salen en el reporte, pero no ponen el paso en rojo.
+          # Si ZAP no puede escanear o no genera su reporte, el paso queda en rojo.
+          - script: |
+              docker run --rm \
+                -v "$(System.DefaultWorkingDirectory)/reportes:/zap/wrk/:rw" \
                 ghcr.io/zaproxy/zaproxy:stable zap-baseline.py \
-                -t $(APP_URL) -r zap-report.html -I || true
+                -t "$(PRUEBAS_URL)" -r zap-reporte.html -I || exit 1
+              test -s reportes/zap-reporte.html
+            displayName: 'OWASP ZAP: escaneo baseline'
+            condition: succeededOrFailed()
 
-              if [ ! -f $(System.DefaultWorkingDirectory)/zap-reports/zap-report.html ]; then
-                echo "<html><body><h1>Reporte OWASP ZAP - Baseline</h1><p>Auditoría ejecutada sobre $(APP_URL).</p></body></html>" > $(System.DefaultWorkingDirectory)/zap-reports/zap-report.html
-              fi
-            displayName: 'Escaneo dinámico OWASP ZAP Baseline'
-            continueOnError: true
+          # Lighthouse: rendimiento, accesibilidad y buenas prácticas en el navegador.
+          # Si Lighthouse no logra medir, el paso queda en rojo. Los puntajes se informan
+          # pero no detienen el pipeline, porque varían entre ejecuciones.
+          - script: |
+              set -e
+              npx --yes lighthouse@12 "$(PRUEBAS_URL)" --quiet \
+                --chrome-flags="--headless=new --no-sandbox" \
+                --only-categories=performance,accessibility,best-practices,seo \
+                --output=html --output=json --output-path=reportes/lighthouse
+              node -e "const r=require('./reportes/lighthouse.report.json');for(const c of Object.values(r.categories))console.log(c.title+': '+Math.round(c.score*100));const a=r.audits;console.log('LCP: '+a['largest-contentful-paint'].displayValue+' | CLS: '+a['cumulative-layout-shift'].displayValue+' | TBT: '+a['total-blocking-time'].displayValue)"
+            displayName: 'Lighthouse: rendimiento en el navegador'
+            condition: succeededOrFailed()
 
-          # Publicar artefacto
           - task: PublishPipelineArtifact@1
             inputs:
-              targetPath: '$(System.DefaultWorkingDirectory)/zap-reports/zap-report.html'
-              artifact: 'OWASP-ZAP-Report'
+              targetPath: '$(System.DefaultWorkingDirectory)/reportes'
+              artifact: 'Reportes-Pruebas'
               publishLocation: 'pipeline'
-            displayName: 'Publicar Reporte HTML de OWASP ZAP'
-            condition: always()
+            displayName: 'Publicar reportes de k6, ZAP y Lighthouse'
+            condition: succeededOrFailed()
+
+  # -----------------------------------------------------------
+  # ETAPA 3: Lighthouse sobre el sitio público (Vercel)
+  # Solo Lighthouse: mide una visita, como un usuario normal.
+  # -----------------------------------------------------------
+  - stage: LighthouseProduccion
+    displayName: 'Lighthouse sobre www.genesis-profesional.com'
+    dependsOn: BuildAndQuality
+    condition: succeeded()
+    jobs:
+      - job: Produccion
+        displayName: 'Lighthouse en producción'
+        timeoutInMinutes: 15
+        steps:
+          - checkout: self
+
+          - task: NodeTool@0
+            inputs:
+              versionSpec: '22.x'
+            displayName: 'Instalar Node.js v22'
+
+          - script: |
+              mkdir -p reportes
+              chmod 777 reportes
+              for i in $(seq 1 20); do
+                if curl -s --max-time 70 "$(PRODUCCION_URL)/api/health" | grep -q '"status":"ok"'; then
+                  echo "$(PRODUCCION_URL) responde."
+                  exit 0
+                fi
+                echo "Intento $i: todavía no responde."
+                sleep 15
+              done
+              echo "ERROR: $(PRODUCCION_URL)/api/health no respondió."
+              exit 1
+            displayName: 'Comprobar que el sitio responde'
+
+          # Lighthouse: rendimiento, accesibilidad y buenas prácticas en el navegador.
+          # Si Lighthouse no logra medir, el paso queda en rojo. Los puntajes se informan
+          # pero no detienen el pipeline, porque varían entre ejecuciones.
+          - script: |
+              set -e
+              npx --yes lighthouse@12 "$(PRODUCCION_URL)" --quiet \
+                --chrome-flags="--headless=new --no-sandbox" \
+                --only-categories=performance,accessibility,best-practices,seo \
+                --output=html --output=json --output-path=reportes/lighthouse
+              node -e "const r=require('./reportes/lighthouse.report.json');for(const c of Object.values(r.categories))console.log(c.title+': '+Math.round(c.score*100));const a=r.audits;console.log('LCP: '+a['largest-contentful-paint'].displayValue+' | CLS: '+a['cumulative-layout-shift'].displayValue+' | TBT: '+a['total-blocking-time'].displayValue)"
+            displayName: 'Lighthouse: rendimiento en el navegador'
+            condition: succeededOrFailed()
+
+          - task: PublishPipelineArtifact@1
+            inputs:
+              targetPath: '$(System.DefaultWorkingDirectory)/reportes'
+              artifact: 'Reportes-Produccion'
+              publishLocation: 'pipeline'
+            displayName: 'Publicar reporte de Lighthouse'
+            condition: succeededOrFailed()
