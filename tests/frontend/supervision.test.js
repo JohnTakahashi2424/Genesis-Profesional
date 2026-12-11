@@ -1,11 +1,17 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  acortarUrlPortafolio,
   calcularMetricasResumen,
   calcularSegmentosDona,
+  esUrlFotoSupervision,
+  formatearFechaExpediente,
+  formatearItemCv,
   formatearSaludoPersonal,
   formatearSaludoConTitulo,
-  obtenerClaseBadgeEstado
+  normalizarFiltrosEstudiantes,
+  obtenerClaseBadgeEstado,
+  obtenerClaseBadgeHistorial
 } from '../../src/utils/supervision.js'
 import { mapPathToItem, resolverNavegacionPanel } from '../../src/utils/routing.js'
 
@@ -89,4 +95,37 @@ test('rutas del panel de supervisión mapean los nuevos subitems sin afectar los
   })
   assert.equal(nav.itemActivo, 'asignaciones')
   assert.equal(nav.targetPath, '/vicedecano/asignaciones')
+})
+
+test('esUrlFotoSupervision y normalizarFiltrosEstudiantes validan rutas y parámetros de lista', () => {
+  assert.equal(esUrlFotoSupervision('/api/supervision/estudiantes/12/foto?v=abc123'), true)
+  assert.equal(esUrlFotoSupervision('/api/supervision/estudiantes/12/foto'), true)
+  assert.equal(esUrlFotoSupervision('/api/perfil/foto/12?v=1'), false)
+  assert.equal(esUrlFotoSupervision('data:image/png;base64,AAA'), false)
+
+  assert.deepEqual(
+    normalizarFiltrosEstudiantes({ search: '  ana ', area: 'todos', fase: 'fase_2', supervisor_id: '', page: 2, per_page: 20 }),
+    { search: 'ana', fase: 'fase_2', page: 2, per_page: 20 }
+  )
+  assert.deepEqual(
+    normalizarFiltrosEstudiantes({ area: 'UX/UI', supervisor_id: '7', page: 0, per_page: 99 }),
+    { area: 'UX/UI', supervisor_id: 7, page: 1, per_page: 50 }
+  )
+})
+
+test('helpers puros de expediente formatean fecha, items de CV, enlaces y badges', () => {
+  assert.equal(formatearFechaExpediente('2026-01-10'), '10 de enero de 2026')
+  assert.equal(formatearFechaExpediente(null), 'Sin dato')
+  assert.equal(formatearFechaExpediente('2026-13-01'), 'Sin dato')
+
+  assert.equal(formatearItemCv('  CCNAv7  '), 'CCNAv7')
+  assert.equal(formatearItemCv({ titulo: 'Inglés', nivel: 'Básico' }), 'Inglés · Básico')
+  assert.equal(formatearItemCv({}), '')
+
+  assert.equal(acortarUrlPortafolio('https://www.github.com/Dallana02-dev/'), 'github.com/Dallana02-dev')
+  assert.equal(acortarUrlPortafolio(''), 'Sin dato')
+
+  assert.match(obtenerClaseBadgeHistorial('Aprobado'), /emerald/)
+  assert.match(obtenerClaseBadgeHistorial('En revisión'), /amber/)
+  assert.match(obtenerClaseBadgeHistorial('Rechazado'), /rose/)
 })

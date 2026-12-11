@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   resolverEstadoRuta,
   mapPathToItem,
+  extraerPasanteIdDeRuta,
   resolverBasePathPanel,
   resolverNavegacionPanel,
   resolverRutaPorRol,
@@ -130,5 +131,9 @@ describe('routing helpers (App.vue y PasantePanel.vue)', () => {
       const nav = resolverNavegacionPanel({ item: itemEsperado, currentPath: ruta })
       assert.equal(nav.targetPath, targetEsperado)
     }
+
+    assert.equal(extraerPasanteIdDeRuta('/supervisor/estudiantes/42'), 42)
+    assert.equal(extraerPasanteIdDeRuta('/vicedecano/estudiantes/7/'), 7)
+    assert.equal(extraerPasanteIdDeRuta('/supervisor/estudiantes'), null)
   })
 })

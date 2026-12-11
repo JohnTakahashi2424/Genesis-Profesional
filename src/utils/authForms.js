@@ -155,3 +155,56 @@ export const formatearTiempoSegundos = (totalSegundos) => {
   const segundos = totalSegundos % 60
   return String(minutos) + ':' + String(segundos).padStart(2, '0')
 }
+
+export const obtenerPropsBotonLogin = (loading) => {
+  const activo = Boolean(loading)
+  return {
+    disabled: activo,
+    ariaBusy: activo ? 'true' : 'false',
+    mostrarSpinner: activo,
+    texto: activo ? 'Iniciando sesión...' : 'Iniciar sesión'
+  }
+}
+
+export const ejecutarEnvioLogin = async ({
+  formState,
+  estadoUi,
+  enviarLogin,
+  alExito
+}) => {
+  if (estadoUi.loading) {
+    return { omitido: true, valido: false }
+  }
+
+  estadoUi.errorCorreo = ''
+  estadoUi.errorContrasena = ''
+  estadoUi.errorGeneral = ''
+
+  const validacion = validarCamposLogin(formState.correo, formState.contrasena)
+  if (!validacion.valido) {
+    estadoUi.errorCorreo = validacion.errorCorreo
+    estadoUi.errorContrasena = validacion.errorContrasena
+    return { omitido: false, valido: false }
+  }
+
+  estadoUi.loading = true
+
+  try {
+    const res = await enviarLogin({
+      correo: validacion.correoLimpio,
+      contrasena: validacion.pass
+    })
+    if (alExito) {
+      alExito(res)
+    }
+    return { omitido: false, valido: true, exito: true, res }
+  } catch (err) {
+    const erroresMapeados = resolverErrorLogin(err, formState)
+    estadoUi.errorCorreo = erroresMapeados.errorCorreo
+    estadoUi.errorContrasena = erroresMapeados.errorContrasena
+    estadoUi.errorGeneral = erroresMapeados.errorGeneral
+    return { omitido: false, valido: true, exito: false }
+  } finally {
+    estadoUi.loading = false
+  }
+}

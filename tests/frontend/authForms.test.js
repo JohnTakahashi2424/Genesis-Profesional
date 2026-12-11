@@ -7,7 +7,9 @@ import {
   resolverErrorLogin,
   evaluarCorreoRegistro,
   mapearErroresRegistro,
-  formatearTiempoSegundos
+  formatearTiempoSegundos,
+  obtenerPropsBotonLogin,
+  ejecutarEnvioLogin
 } from '../../src/utils/authForms.js'
 
 describe('authForms helpers (LoginModal, RegistroModal, RecuperarPasswordModal)', () => {
@@ -111,5 +113,84 @@ describe('authForms helpers (LoginModal, RegistroModal, RecuperarPasswordModal)'
     assert.equal(formatearTiempoSegundos(65), '1:05')
     assert.equal(formatearTiempoSegundos(5), '0:05')
     assert.equal(formatearTiempoSegundos(0), '0:00')
+  })
+
+  it('controla estado de carga en login, evita doble envío y restaura al terminar con éxito o error', async () => {
+    assert.deepEqual(obtenerPropsBotonLogin(false), {
+      disabled: false,
+      ariaBusy: 'false',
+      mostrarSpinner: false,
+      texto: 'Iniciar sesión'
+    })
+    assert.deepEqual(obtenerPropsBotonLogin(true), {
+      disabled: true,
+      ariaBusy: 'true',
+      mostrarSpinner: true,
+      texto: 'Iniciando sesión...'
+    })
+
+    // Caso 1: validación local fallida no activa carga ni invoca API
+    let llamadas = 0
+    const estadoInvalido = { loading: false, errorCorreo: '', errorContrasena: '', errorGeneral: '' }
+    const resInvalido = await ejecutarEnvioLogin({
+      formState: { correo: '', contrasena: '' },
+      estadoUi: estadoInvalido,
+      enviarLogin: async () => { llamadas++ }
+    })
+    assert.equal(resInvalido.valido, false)
+    assert.equal(estadoInvalido.loading, false)
+    assert.equal(llamadas, 0)
+
+    // Caso 2: petición en vuelo bloquea doble envío (ej. Enter repetido) y restaura tras éxito
+    let resolverLogin
+    const promesaPendiente = new Promise((resolve) => {
+      resolverLogin = resolve
+    })
+    const estadoOk = { loading: false, errorCorreo: '', errorContrasena: '', errorGeneral: '' }
+    let recibioExito = null
+
+    const envio1 = ejecutarEnvioLogin({
+      formState: { correo: 'usss000001@ugb.edu.sv', contrasena: 'Clave123!' },
+      estadoUi: estadoOk,
+      enviarLogin: async () => {
+        llamadas++
+        return promesaPendiente
+      },
+      alExito: (res) => { recibioExito = res }
+    })
+
+    assert.equal(estadoOk.loading, true)
+    assert.equal(obtenerPropsBotonLogin(estadoOk.loading).ariaBusy, 'true')
+    assert.equal(obtenerPropsBotonLogin(estadoOk.loading).texto, 'Iniciando sesión...')
+
+    const envioDuplicado = await ejecutarEnvioLogin({
+      formState: { correo: 'usss000001@ugb.edu.sv', contrasena: 'Clave123!' },
+      estadoUi: estadoOk,
+      enviarLogin: async () => { llamadas++ }
+    })
+    assert.equal(envioDuplicado.omitido, true)
+    assert.equal(llamadas, 1)
+
+    resolverLogin({ redireccion: '/panel' })
+    const resOk = await envio1
+    assert.equal(resOk.exito, true)
+    assert.equal(estadoOk.loading, false)
+    assert.deepEqual(recibioExito, { redireccion: '/panel' })
+    assert.equal(obtenerPropsBotonLogin(estadoOk.loading).disabled, false)
+    assert.equal(obtenerPropsBotonLogin(estadoOk.loading).texto, 'Iniciar sesión')
+
+    // Caso 3: error de API restaura estado normal y conserva mensaje mapeado
+    const estadoErr = { loading: false, errorCorreo: '', errorContrasena: '', errorGeneral: '' }
+    const resErr = await ejecutarEnvioLogin({
+      formState: { correo: 'usss000001@ugb.edu.sv', contrasena: 'Incorrecta!' },
+      estadoUi: estadoErr,
+      enviarLogin: async () => {
+        throw { response: { status: 401, data: { mensaje: 'Credenciales inválidas' } } }
+      }
+    })
+    assert.equal(resErr.exito, false)
+    assert.equal(estadoErr.loading, false)
+    assert.equal(estadoErr.errorContrasena, 'Credenciales inválidas')
+    assert.equal(obtenerPropsBotonLogin(estadoErr.loading).ariaBusy, 'false')
   })
 })

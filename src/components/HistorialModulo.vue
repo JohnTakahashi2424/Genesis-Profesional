@@ -2,6 +2,8 @@
 import { authStorage } from '../utils/storage'
 import { logger } from '../utils/logger'
 import {
+  obtenerEstadoInicialIndicadores,
+  alternarEstadoIndicadores,
   normalizarProgresos,
   construirConfigApiHistorial,
   mapearItemHistorial,
@@ -21,7 +23,7 @@ const usuario = ref(authStorage.getUser())
 
 // Estados de control
 const dropdownFiltroAbierto = ref(false)
-const indicadoresAbierto = ref(false)
+const indicadoresAbierto = ref(obtenerEstadoInicialIndicadores())
 
 // Criterio de ordenamiento: 'recientes' | 'antiguos'
 const ordenSeleccionado = ref('recientes')
@@ -440,7 +442,7 @@ const seleccionarOrden = (orden) => {
           <!-- ESTADO COLAPSADO: BOTÓN IDÉNTICO A LA CAPTURA -->
           <button
             v-if="!indicadoresAbierto"
-            @click="indicadoresAbierto = true"
+            @click="indicadoresAbierto = alternarEstadoIndicadores(indicadoresAbierto)"
             class="w-full flex items-center justify-between px-4 py-2 bg-white border border-gray-300 rounded-xl text-sm font-bold text-[#000B58] shadow-xs hover:bg-gray-50 transition cursor-pointer h-[38px]"
           >
             <span>Indicadores</span>
@@ -454,7 +456,7 @@ const seleccionarOrden = (orden) => {
           >
             <!-- CABECERA EXPANDIDA CON FLECHA ARRIBA -->
             <button
-              @click="indicadoresAbierto = false"
+              @click="indicadoresAbierto = alternarEstadoIndicadores(indicadoresAbierto)"
               type="button"
               class="w-full flex items-center justify-between px-1 text-sm font-bold text-[#000B58] cursor-pointer select-none pb-2.5"
             >

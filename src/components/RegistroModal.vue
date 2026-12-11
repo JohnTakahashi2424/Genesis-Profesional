@@ -398,7 +398,7 @@ const cerrarYIrALogin = () => {
       v-else-if="estadoFlujo === 'exitoso'"
       tipo="exitoso"
       titulo="Creación de cuenta exitosa"
-      subtitulo="Los datos se han validado correctamentre."
+      subtitulo="Los datos se han validado correctamente."
       boton-texto="Aceptar"
       @close="cerrarYIrALogin"
       @confirm="cerrarYIrALogin"

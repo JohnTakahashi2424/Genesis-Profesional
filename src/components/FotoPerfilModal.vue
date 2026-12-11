@@ -24,6 +24,7 @@ const emit = defineEmits(['cerrar', 'actualizada'])
 const archivoSeleccionado = ref(null)
 const vistaPreviaLocal = ref('')
 const enviando = ref(false)
+const confirmandoQuitar = ref(false)
 const errorMensaje = ref('')
 const exitoMensaje = ref('')
 const inputArchivo = ref(null)
@@ -101,7 +102,18 @@ const subirFoto = async () => {
   }
 }
 
+const solicitarQuitarFoto = () => {
+  if (enviando.value || !props.fotoActualUrl) return
+  confirmandoQuitar.value = true
+}
+
+const cancelarQuitarFoto = () => {
+  if (enviando.value) return
+  confirmandoQuitar.value = false
+}
+
 const quitarFoto = async () => {
+  confirmandoQuitar.value = false
   enviando.value = true
   errorMensaje.value = ''
   exitoMensaje.value = ''
@@ -179,7 +191,7 @@ const quitarFoto = async () => {
         </label>
 
         <p class="text-[11px] text-gray-500 text-center">
-          Formatos permitidos: JPG, PNG o WEBP (máximo 2 MB). Se optimizará automáticamente sin metadatos EXIF.
+          Formatos permitidos: JPG, PNG o WEBP (máximo 2 MB).
         </p>
       </div>
 
@@ -196,8 +208,8 @@ const quitarFoto = async () => {
           v-if="fotoActualUrl"
           type="button"
           :disabled="enviando"
-          @click="quitarFoto"
-          class="px-3.5 py-2 text-xs font-semibold rounded-lg border border-rose-300 text-rose-700 hover:bg-rose-50 cursor-pointer disabled:opacity-50"
+          @click="solicitarQuitarFoto"
+          class="px-4 py-2 text-xs font-semibold rounded-lg bg-[#000B58] text-white hover:bg-[#001489] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-[#000B58] focus-visible:ring-offset-2 transition"
         >
           Quitar foto
         </button>
@@ -217,6 +229,46 @@ const quitarFoto = async () => {
             class="px-4 py-2 text-xs font-semibold rounded-lg bg-[#000B58] text-white hover:bg-[#001489] cursor-pointer disabled:opacity-50"
           >
             {{ enviando ? 'Guardando...' : 'Guardar foto' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- MODAL DE CONFIRMACIÓN PARA QUITAR FOTO -->
+    <div
+      v-if="confirmandoQuitar"
+      class="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 px-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="titulo-confirmacion-quitar-foto"
+    >
+      <div class="bg-white rounded-[16px] max-w-md w-full p-6 shadow-xl space-y-4">
+        <h3
+          id="titulo-confirmacion-quitar-foto"
+          class="text-lg font-normal text-[#000B58]"
+          style="font-family: 'Lora', Georgia, serif;"
+        >
+          Quitar foto de perfil
+        </h3>
+        <p class="text-sm text-gray-700">
+          ¿Seguro que quieres quitar tu foto de perfil?
+        </p>
+        <div class="flex justify-end gap-2.5 pt-2">
+          <button
+            type="button"
+            :disabled="enviando"
+            @click="cancelarQuitarFoto"
+            class="min-h-[40px] px-4 py-2 rounded-lg border border-gray-300 text-sm font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-[#000B58] focus-visible:ring-offset-2"
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            :disabled="enviando"
+            @click="quitarFoto"
+            class="min-h-[40px] px-4 py-2 rounded-lg bg-[#000B58] hover:bg-[#001489] text-sm font-semibold text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-[#000B58] focus-visible:ring-offset-2"
+          >
+            Quitar
           </button>
         </div>
       </div>

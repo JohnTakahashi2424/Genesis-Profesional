@@ -1,6 +1,8 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  obtenerEstadoInicialIndicadores,
+  alternarEstadoIndicadores,
   normalizarProgresos,
   construirConfigApiHistorial,
   mapearItemHistorial,
@@ -11,6 +13,17 @@ import {
 } from '../../src/utils/historial.js'
 
 describe('historial helpers (HistorialModulo.vue)', () => {
+  it('inicia el panel Indicadores desplegado por defecto y permite plegarlo y desplegarlo', () => {
+    const inicial = obtenerEstadoInicialIndicadores()
+    assert.equal(inicial, true)
+
+    const plegado = alternarEstadoIndicadores(inicial)
+    assert.equal(plegado, false)
+
+    const desplegadoDeNuevo = alternarEstadoIndicadores(plegado)
+    assert.equal(desplegadoDeNuevo, true)
+  })
+
   it('normaliza progresos cronologicamente con tope 70% mensual y 100% en informe final', () => {
     const resultado = normalizarProgresos([
       { id: 3, titulo: 'Envío de Informe Final', fecha_exacta_raw: '2026-04-01T10:00:00Z', categoria: 'reportes' },

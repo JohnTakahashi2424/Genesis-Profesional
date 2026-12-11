@@ -118,6 +118,12 @@ export const mapPathToItem = (path) => {
   return match ? match.item : 'inicio'
 }
 
+export const extraerPasanteIdDeRuta = (path) => {
+  const pathStr = String(path || '').trim().toLowerCase()
+  const match = pathStr.match(/^\/(?:supervisor|vicedecano)\/estudiantes\/(\d+)\/?$/)
+  return match ? Number(match[1]) : null
+}
+
 export const resolverBasePathPanel = (currentPath) => {
   const pathStr = String(currentPath || '').trim().toLowerCase()
   return BASES_PANEL.find(base => pathStr.includes(base)) || '/pasante'
