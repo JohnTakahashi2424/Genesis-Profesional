@@ -13,6 +13,9 @@ import {
   StatusModal, 
   TermsModal 
 } from './common'
+import AyudaPublicaPanel from './common/AyudaPublicaPanel.vue'
+
+const mostrarAyuda = ref(false)
 
 const props = defineProps({
   origen: {
@@ -415,9 +418,9 @@ const cerrarYIrALogin = () => {
       <!-- Botón de regreso (flecha izquierda) -->
       <button 
         type="button" 
-        @click="regresarPaso"
+        @click="mostrarAyuda ? (mostrarAyuda = false) : regresarPaso()"
         class="absolute top-6 left-6 text-gray-800 hover:text-black p-1.5 rounded-full hover:bg-gray-100 transition-colors cursor-pointer"
-        title="Volver"
+        :title="mostrarAyuda ? 'Volver al formulario' : 'Volver'"
         id="btn-back-registro"
       >
         <svg xmlns="http://www.w3.org/2000/svg" width="25" height="18" viewBox="0 0 25 18" fill="none">
@@ -435,6 +438,12 @@ const cerrarYIrALogin = () => {
         />
       </div>
 
+      <AyudaPublicaPanel
+        v-if="mostrarAyuda"
+        @volver="mostrarAyuda = false"
+      />
+
+      <template v-else>
       <!-- Título y Subtítulo -->
       <div class="text-center mb-5">
         <h2 class="text-[26px] font-bold text-gray-950 font-serif tracking-tight" style="font-family: 'Lora', Georgia, serif;">
@@ -614,7 +623,7 @@ const cerrarYIrALogin = () => {
         </div>
 
         <!-- Enlace Iniciar Sesión -->
-        <div class="text-center mt-6">
+        <div class="text-center mt-6 space-y-2">
           <p class="text-xs text-gray-800">
             ¿Ya tienes una cuenta? 
             <button 
@@ -625,8 +634,18 @@ const cerrarYIrALogin = () => {
               Iniciar sesión
             </button>
           </p>
+          <p class="text-xs">
+            <button
+              type="button"
+              @click="mostrarAyuda = true"
+              class="text-blue-600 underline font-medium hover:text-blue-800 cursor-pointer"
+            >
+              ¿Necesitas ayuda?
+            </button>
+          </p>
         </div>
       </form>
+      </template>
 
     </div>
 

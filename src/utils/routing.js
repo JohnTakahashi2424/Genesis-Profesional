@@ -46,6 +46,8 @@ const ITEMS_PANEL = [
   { patrones: ['/ia'], item: 'ia' },
   { patrones: ['/configuracion'], item: 'configuracion' },
   { patrones: ['/notificaciones', '/notificacion'], item: 'notificaciones' },
+  { patrones: ['/usuarios'], item: 'usuarios' },
+  { patrones: ['/ayuda'], item: 'ayuda' },
   { patrones: ['/cv'], item: 'cv' }
 ]
 
