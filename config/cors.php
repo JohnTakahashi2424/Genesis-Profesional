@@ -1,12 +1,12 @@
 <?php
 
-$frontendOrigins = array_filter(
-    array_map(
-        static fn (string $origin): string => rtrim(trim($origin), '/'),
-        explode(',', (string) env('FRONTEND_URL', ''))
-    ),
-    static fn (string $origin): bool => $origin !== ''
-);
+$frontendOrigins = [];
+foreach (explode(',', (string) env('FRONTEND_URL', '')) as $origin) {
+    $normalizado = rtrim(trim($origin), '/');
+    if ($normalizado !== '') {
+        $frontendOrigins[] = $normalizado;
+    }
+}
 
 $localOrigins = env('APP_ENV', 'production') === 'production'
     ? []

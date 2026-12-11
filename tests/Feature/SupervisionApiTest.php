@@ -209,8 +209,8 @@ class SupervisionApiTest extends TestCase
 
         // 3 pasantes para supA: 1 en proceso, 2 finalizados => 33% / 67%
         $p1 = $this->crearPasantePrueba('SMTR200001', 'smtr200001@ugb.edu.sv', $supA['user']->id, 'en_proceso');
-        $p2 = $this->crearPasantePrueba('SMTR200002', 'smtr200002@ugb.edu.sv', $supA['user']->id, 'completada');
-        $p3 = $this->crearPasantePrueba('SMTR200003', 'smtr200003@ugb.edu.sv', $supA['user']->id, 'completada');
+        $this->crearPasantePrueba('SMTR200002', 'smtr200002@ugb.edu.sv', $supA['user']->id, 'completada');
+        $this->crearPasantePrueba('SMTR200003', 'smtr200003@ugb.edu.sv', $supA['user']->id, 'completada');
 
         // 1 pasante exclusivo para supB
         $pB = $this->crearPasantePrueba('SMTR200004', 'smtr200004@ugb.edu.sv', $supB['user']->id, 'en_proceso');

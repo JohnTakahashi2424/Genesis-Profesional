@@ -61,13 +61,13 @@ class Fase4FotoPerfilTest extends TestCase
 
         return [
             'user' => $user,
-            'headers' => ['Authorization' => 'Bearer ' . JwtService::generarToken($user)],
+            'headers' => ['Authorization' => 'Bearer '.JwtService::generarToken($user)],
         ];
     }
 
     private function crearEstudianteConAsignacion(string $codigo, ?int $supervisorId = null): array
     {
-        $correo = strtolower($codigo) . '@ugb.edu.sv';
+        $correo = strtolower($codigo).'@ugb.edu.sv';
         $user = User::create([
             'nombres' => 'Pasante',
             'apellidos' => $codigo,
@@ -109,7 +109,7 @@ class Fase4FotoPerfilTest extends TestCase
         return [
             'user' => $user,
             'pasante' => $pasante,
-            'headers' => ['Authorization' => 'Bearer ' . JwtService::generarToken($user)],
+            'headers' => ['Authorization' => 'Bearer '.JwtService::generarToken($user)],
         ];
     }
 
@@ -134,7 +134,7 @@ class Fase4FotoPerfilTest extends TestCase
         // Imagen grande (1024x512 JPEG con cabecera EXIF APP1) + intento de suplantar user_id => debe reducirse a <= 512 px en WEBP sin EXIF
         $jpeg = $this->crearImagenBinaria('jpeg', 1024, 512);
         $exifApp1 = "\xff\xe1\x00\x16Exif\x00\x00II*\x00\x08\x00\x00\x00\x00\x00\x00\x00\x00\x00";
-        $jpegConExif = substr($jpeg, 0, 2) . $exifApp1 . substr($jpeg, 2);
+        $jpegConExif = substr($jpeg, 0, 2).$exifApp1.substr($jpeg, 2);
         $archivo = UploadedFile::fake()->createWithContent('camara.jpg', $jpegConExif);
 
         $res = $this->withHeaders($sup['headers'])->post('/api/perfil/foto', [
@@ -148,7 +148,7 @@ class Fase4FotoPerfilTest extends TestCase
             ->assertJsonPath('alto', 256);
 
         $fotoUrl = (string) $res->json('foto_url');
-        $this->assertStringStartsWith('/api/perfil/foto/' . $sup['user']->id . '?v=', $fotoUrl);
+        $this->assertStringStartsWith('/api/perfil/foto/'.$sup['user']->id.'?v=', $fotoUrl);
 
         // La foto del otro usuario permanece intacta (mismo hash)
         $this->assertSame($hashOriginalOtro, (string) FotoPerfil::where('user_id', $otro['user']->id)->value('hash'));
@@ -171,12 +171,20 @@ class Fase4FotoPerfilTest extends TestCase
         $this->assertIsArray($infoWebp);
         $this->assertLessThanOrEqual(512, max($infoWebp[0], $infoWebp[1]));
         $this->assertSame('image/webp', $infoWebp['mime']);
-        if (function_exists('exif_read_data')) {
-            $streamExif = fopen('php://memory', 'r+b');
-            fwrite($streamExif, $contenidoWebp);
-            rewind($streamExif);
-            $this->assertFalse(@exif_read_data($streamExif));
-            fclose($streamExif);
+        if (function_exists('exif_read_data') && filter_var(ini_get('allow_url_fopen'), FILTER_VALIDATE_BOOL)) {
+            $uriWebp = 'data://application/octet-stream;base64,'.base64_encode($contenidoWebp);
+            $exifLeido = null;
+            $prevHandler = set_error_handler(
+                static fn (int $severity, string $message): bool => ($severity & error_reporting()) !== 0 || $message === ''
+            );
+            try {
+                $exifLeido = exif_read_data($uriWebp);
+            } finally {
+                if (restore_error_handler() === false && $prevHandler !== null) {
+                    $this->fail('No se pudo restaurar el manejador de errores tras exif_read_data.');
+                }
+            }
+            $this->assertFalse($exifLeido);
         }
 
         // Cache condicional 304 Not Modified con ETag
@@ -280,21 +288,27 @@ class Fase4FotoPerfilTest extends TestCase
 
         $this->assertDatabaseMissing('fotos_perfil', ['user_id' => $supA['user']->id]);
         $this->assertDatabaseHas('fotos_perfil', ['user_id' => $vice['user']->id]);
-        $this->withHeaders($supA['headers'])->getJson('/api/perfil/foto/' . $supA['user']->id)->assertStatus(404);
+        $this->withHeaders($supA['headers'])->getJson('/api/perfil/foto/'.$supA['user']->id)->assertStatus(404);
     }
 
     public function test_limite_subidas_y_extraccion_stream_estilo_postgres(): void
     {
         // Validar que extraerContenidoBinario soporta stream resources como PostgreSQL bytea
-        $stream = fopen('php://temp', 'r+b');
         $bin = $this->crearImagenBinaria('webp', 32, 32);
-        fwrite($stream, $bin);
-        rewind($stream);
+        $stream = filter_var(ini_get('allow_url_fopen'), FILTER_VALIDATE_BOOL)
+            ? fopen('data://application/octet-stream;base64,'.base64_encode($bin), 'rb')
+            : false;
+        if ($stream === false) {
+            $this->markTestSkipped('allow_url_fopen desactivado');
+        }
 
-        $modelo = new FotoPerfil();
-        $modelo->setRawAttributes(['contenido' => $stream]);
-        $this->assertSame($bin, $modelo->extraerContenidoBinario());
-        fclose($stream);
+        try {
+            $modelo = new FotoPerfil;
+            $modelo->setRawAttributes(['contenido' => $stream]);
+            $this->assertSame($bin, $modelo->extraerContenidoBinario());
+        } finally {
+            fclose($stream);
+        }
 
         // Validar límite de subidas por usuario (10 por minuto => intento 11 devuelve 429)
         $sup = $this->crearPersonal('limit.f4@ugb.edu.sv', 'supervisor', 'Lim', 'Foto');

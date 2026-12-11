@@ -7,7 +7,7 @@ use App\Models\FotoPerfil;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 class FotoPerfilController extends Controller
 {
@@ -18,6 +18,10 @@ class FotoPerfilController extends Controller
     private const MAX_SOURCE_DIMENSION = 8000;
 
     private const MAX_SOURCE_PIXELS = 25000000;
+
+    private const MAX_SEGMENTOS_JPEG = 64;
+
+    private const MAX_ENTRADAS_IFD = 256;
 
     private const MIMES_PERMITIDOS = [
         'image/jpeg',
@@ -36,7 +40,7 @@ class FotoPerfilController extends Controller
             return $this->respuestaNoAutenticado('Usuario no autenticado.');
         }
 
-        if (!$request->hasFile('foto')) {
+        if (! $request->hasFile('foto')) {
             return response()->json([
                 'exito' => false,
                 'mensaje' => 'Debes seleccionar una imagen JPG, PNG o WEBP de hasta 2 MB.',
@@ -44,7 +48,7 @@ class FotoPerfilController extends Controller
         }
 
         $archivo = $request->file('foto');
-        if ($archivo === null || !$archivo->isValid()) {
+        if ($archivo === null || ! $archivo->isValid()) {
             return response()->json([
                 'exito' => false,
                 'mensaje' => 'La imagen no pudo procesarse o excede el tamaño máximo permitido (2 MB).',
@@ -53,7 +57,7 @@ class FotoPerfilController extends Controller
 
         $realPath = $archivo->getRealPath();
         $rawBytes = ($realPath !== false && is_readable($realPath)) ? file_get_contents($realPath) : false;
-        if (!is_string($rawBytes) || $rawBytes === '') {
+        if (! is_string($rawBytes) || $rawBytes === '') {
             return response()->json([
                 'exito' => false,
                 'mensaje' => 'El archivo recibido está vacío o no es legible.',
@@ -75,16 +79,16 @@ class FotoPerfilController extends Controller
         }
 
         $mimeReal = $this->detectarMimeReal($rawBytes);
-        if ($mimeReal === null || !in_array($mimeReal, self::MIMES_PERMITIDOS, true)) {
+        if ($mimeReal === null || ! in_array($mimeReal, self::MIMES_PERMITIDOS, true)) {
             return response()->json([
                 'exito' => false,
                 'mensaje' => 'Formato no permitido. Solo se aceptan imágenes reales JPG, PNG o WEBP.',
             ], 422);
         }
 
-        $info = @getimagesizefromstring($rawBytes);
+        $info = $this->invocarSinWarnings(static fn () => getimagesizefromstring($rawBytes));
         $infoMime = is_array($info) ? strtolower((string) ($info['mime'] ?? '')) : '';
-        if ($info === false || !in_array($infoMime, self::MIMES_PERMITIDOS, true)) {
+        if ($info === false || ! in_array($infoMime, self::MIMES_PERMITIDOS, true)) {
             return response()->json([
                 'exito' => false,
                 'mensaje' => 'El contenido del archivo no corresponde a una imagen válida.',
@@ -115,14 +119,27 @@ class FotoPerfilController extends Controller
         }
 
         $hash = hash('sha256', $procesada['bytes']);
-        $foto = FotoPerfil::guardarParaUsuario(
-            $authUserId,
-            'image/webp',
-            $procesada['bytes'],
-            $procesada['ancho'],
-            $procesada['alto'],
-            $hash
-        );
+
+        try {
+            $foto = FotoPerfil::guardarParaUsuario(
+                $authUserId,
+                'image/webp',
+                $procesada['bytes'],
+                $procesada['ancho'],
+                $procesada['alto'],
+                $hash
+            );
+        } catch (\Throwable $e) {
+            Log::warning('No se pudo guardar la foto de perfil en base de datos.', [
+                'user_id' => $authUserId,
+                'error' => $e->getMessage(),
+            ]);
+
+            return response()->json([
+                'exito' => false,
+                'mensaje' => 'No se pudo guardar la foto de perfil.',
+            ], 500);
+        }
 
         return response()->json([
             'exito' => true,
@@ -165,7 +182,7 @@ class FotoPerfilController extends Controller
             return $this->respuestaNoAutenticado('Usuario no autenticado.');
         }
 
-        if (!is_numeric($userId) || (int) $userId <= 0) {
+        if (! is_numeric($userId) || (int) $userId <= 0) {
             return response()->json([
                 'exito' => false,
                 'mensaje' => 'Foto de perfil no encontrada.',
@@ -173,7 +190,7 @@ class FotoPerfilController extends Controller
         }
 
         $targetUserId = (int) $userId;
-        if (!$this->puedeVerFoto($request, $authUserId, $targetUserId)) {
+        if (! $this->puedeVerFoto($request, $authUserId, $targetUserId)) {
             return $this->respuestaNoAutorizado('No tienes permiso para ver la foto de este usuario.');
         }
 
@@ -185,7 +202,7 @@ class FotoPerfilController extends Controller
             ], 404);
         }
 
-        $etag = '"' . $foto->hash . '"';
+        $etag = '"'.$foto->hash.'"';
         if (trim((string) $request->header('If-None-Match', '')) === $etag) {
             return response('', 304, [
                 'Cache-Control' => 'private, max-age=86400',
@@ -242,8 +259,8 @@ class FotoPerfilController extends Controller
 
     private function detectarMimeReal(string $bytes): ?string
     {
-        if (!function_exists('finfo_open')) {
-            $info = @getimagesizefromstring($bytes);
+        if (! function_exists('finfo_open')) {
+            $info = $this->invocarSinWarnings(static fn () => getimagesizefromstring($bytes));
 
             return is_array($info) ? strtolower((string) ($info['mime'] ?? '')) : null;
         }
@@ -270,11 +287,11 @@ class FotoPerfilController extends Controller
      */
     private function reprocesarSinExifComoWebp(string $rawBytes, string $infoMime): ?array
     {
-        if (!function_exists('imagecreatefromstring') || !function_exists('imagewebp')) {
+        if (! function_exists('imagecreatefromstring') || ! function_exists('imagewebp')) {
             return null;
         }
 
-        $src = @imagecreatefromstring($rawBytes);
+        $src = $this->invocarSinWarnings(static fn () => imagecreatefromstring($rawBytes));
         if ($src === false) {
             return null;
         }
@@ -321,7 +338,7 @@ class FotoPerfilController extends Controller
                 $ok = imagewebp($dst, null, 85);
                 $webpBytes = ob_get_clean();
 
-                if (!$ok || !is_string($webpBytes) || $webpBytes === '') {
+                if (! $ok || ! is_string($webpBytes) || $webpBytes === '') {
                     return null;
                 }
 
@@ -340,26 +357,7 @@ class FotoPerfilController extends Controller
 
     private function aplicarOrientacionExifJpeg(\GdImage $imagen, string $rawBytes): \GdImage
     {
-        if (!function_exists('exif_read_data')) {
-            return $imagen;
-        }
-
-        $stream = @fopen('php://memory', 'r+b');
-        if ($stream === false) {
-            return $imagen;
-        }
-
-        $orientacion = null;
-        try {
-            fwrite($stream, $rawBytes);
-            rewind($stream);
-            $exif = @exif_read_data($stream);
-            if (is_array($exif) && isset($exif['Orientation'])) {
-                $orientacion = (int) $exif['Orientation'];
-            }
-        } finally {
-            fclose($stream);
-        }
+        $orientacion = $this->leerOrientacionExifJpeg($rawBytes);
 
         $angulo = match ($orientacion) {
             3 => 180,
@@ -372,7 +370,7 @@ class FotoPerfilController extends Controller
             return $imagen;
         }
 
-        $rotada = @imagerotate($imagen, $angulo, 0);
+        $rotada = $this->invocarSinWarnings(static fn () => imagerotate($imagen, $angulo, 0));
         if ($rotada instanceof \GdImage) {
             imagedestroy($imagen);
 
@@ -380,5 +378,180 @@ class FotoPerfilController extends Controller
         }
 
         return $imagen;
+    }
+
+    /**
+     * Lee el tag EXIF Orientation (0x0112) directamente desde los bytes JPEG APP1
+     * sin crear flujos temporales ni depender de allow_url_fopen.
+     */
+    private function leerOrientacionExifJpeg(string $rawBytes): ?int
+    {
+        if (strlen($rawBytes) < 4 || substr($rawBytes, 0, 2) !== "\xff\xd8") {
+            return null;
+        }
+
+        $tiff = $this->localizarSegmentoApp1Exif($rawBytes);
+        if ($tiff === null) {
+            return null;
+        }
+
+        return $this->leerOrientacionEnTiff($tiff);
+    }
+
+    private function localizarSegmentoApp1Exif(string $rawBytes): ?string
+    {
+        $len = strlen($rawBytes);
+        $pos = 2;
+
+        for ($i = 0; $i < self::MAX_SEGMENTOS_JPEG; $i++) {
+            if ($pos + 4 > $len || $rawBytes[$pos] !== "\xff") {
+                return null;
+            }
+
+            $marker = ord($rawBytes[$pos + 1]);
+            if ($marker === 0xFF) {
+                $pos++;
+            } else {
+                [$terminar, $pos, $tiff] = $this->procesarSegmentoJpeg($rawBytes, $pos + 2, $len, $marker);
+                if ($tiff !== null || $terminar === true) {
+                    return $tiff;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private function procesarSegmentoJpeg(string $rawBytes, int $pos, int $len, int $marker): array
+    {
+        if (in_array($marker, [0xD9, 0xDA], true)) {
+            return [true, $pos, null];
+        }
+        if ($this->esMarcadorJpegSinLongitud($marker)) {
+            return [false, $pos, null];
+        }
+
+        $segLen = $this->leerLongitudSegmentoJpeg($rawBytes, $pos, $len);
+        if ($segLen === 0) {
+            return [true, $pos, null];
+        }
+        if ($this->esSegmentoApp1Exif($marker, $rawBytes, $pos, $segLen)) {
+            return [true, $pos, substr($rawBytes, $pos + 8, $segLen - 8)];
+        }
+
+        return [false, $pos + $segLen, null];
+    }
+
+    private function esMarcadorJpegSinLongitud(int $marker): bool
+    {
+        return $marker === 0x00 || $marker === 0x01 || ($marker >= 0xD0 && $marker <= 0xD7);
+    }
+
+    private function leerLongitudSegmentoJpeg(string $rawBytes, int $pos, int $len): int
+    {
+        $seg = unpack('nlen', substr($rawBytes, $pos, 2));
+        if (! is_array($seg)) {
+            return 0;
+        }
+        $segLen = (int) ($seg['len'] ?? 0);
+        if ($segLen < 2 || ($pos + $segLen) > $len) {
+            return 0;
+        }
+
+        return $segLen;
+    }
+
+    private function esSegmentoApp1Exif(int $marker, string $rawBytes, int $pos, int $segLen): bool
+    {
+        return $marker === 0xE1 && $segLen >= 16 && substr($rawBytes, $pos + 2, 6) === "Exif\x00\x00";
+    }
+
+    private function leerOrientacionEnTiff(string $tiff): ?int
+    {
+        $cabecera = $this->parsearCabeceraTiff($tiff);
+        if ($cabecera === null) {
+            return null;
+        }
+
+        $u16 = $cabecera['u16'];
+        $ifdOffset = $cabecera['ifdOffset'];
+        $numEntries = $cabecera['numEntries'];
+        $tiffLen = $cabecera['tiffLen'];
+
+        for ($i = 0; $i < self::MAX_ENTRADAS_IFD; $i++) {
+            $entryPos = $ifdOffset + 2 + ($i * 12);
+            if ($i >= $numEntries || $entryPos + 12 > $tiffLen) {
+                return null;
+            }
+            $orientacion = $this->leerOrientacionEnEntradaIfd($tiff, $entryPos, $u16);
+            if ($orientacion !== null) {
+                return $orientacion;
+            }
+        }
+
+        return null;
+    }
+
+    private function parsearCabeceraTiff(string $tiff): ?array
+    {
+        $tiffLen = strlen($tiff);
+        if ($tiffLen < 8) {
+            return null;
+        }
+        $endian = substr($tiff, 0, 2);
+        $formatos = ['II' => ['v', 'V'], 'MM' => ['n', 'N']];
+        if (! isset($formatos[$endian])) {
+            return null;
+        }
+        [$u16, $u32] = $formatos[$endian];
+        $magic = unpack($u16.'m', substr($tiff, 2, 2));
+        if (! is_array($magic) || (int) ($magic['m'] ?? 0) !== 42) {
+            return null;
+        }
+        $ifd0 = unpack($u32.'off', substr($tiff, 4, 4));
+        $ifdOffset = is_array($ifd0) ? (int) ($ifd0['off'] ?? 0) : 0;
+        if ($ifdOffset < 8 || $ifdOffset + 2 > $tiffLen) {
+            return null;
+        }
+        $cnt = unpack($u16.'c', substr($tiff, $ifdOffset, 2));
+        if (! is_array($cnt)) {
+            return null;
+        }
+
+        return [
+            'u16' => $u16,
+            'ifdOffset' => $ifdOffset,
+            'numEntries' => (int) ($cnt['c'] ?? 0),
+            'tiffLen' => $tiffLen,
+        ];
+    }
+
+    private function leerOrientacionEnEntradaIfd(string $tiff, int $entryPos, string $u16): ?int
+    {
+        $tagArr = unpack($u16.'tag', substr($tiff, $entryPos, 2));
+        if (! is_array($tagArr) || (int) ($tagArr['tag'] ?? 0) !== 0x0112) {
+            return null;
+        }
+
+        $valArr = unpack($u16.'val', substr($tiff, $entryPos + 8, 2));
+        if (! is_array($valArr)) {
+            return null;
+        }
+
+        return (int) ($valArr['val'] ?? 0);
+    }
+
+    private function invocarSinWarnings(callable $operacion): mixed
+    {
+        $prevHandler = set_error_handler(
+            static fn (int $severity, string $message): bool => ($severity & error_reporting()) !== 0 || $message === ''
+        );
+        try {
+            return $operacion();
+        } finally {
+            if (restore_error_handler() === false && $prevHandler !== null) {
+                Log::warning('No se pudo restaurar el manejador de errores previo en FotoPerfilController.');
+            }
+        }
     }
 }

@@ -1875,7 +1875,7 @@ class SupervisionController extends Controller
             $bytes = $fotoPerfil->extraerContenidoBinario();
             if ($bytes !== '' && strlen($bytes) <= FotoPerfilController::MAX_BYTES) {
                 $mime = strtolower(trim((string) $fotoPerfil->mime));
-                $info = @getimagesizefromstring($bytes);
+                $info = $this->leerInfoImagenSinWarnings($bytes);
                 $mimeReal = is_array($info) ? strtolower((string) ($info['mime'] ?? '')) : '';
                 if (in_array($mime, $mimesPermitidos, true) && in_array($mimeReal, $mimesPermitidos, true)) {
                     return [
@@ -1958,7 +1958,7 @@ class SupervisionController extends Controller
      */
     private function validarBytesImagenReal(string $bytes, array $mimesPermitidos): ?array
     {
-        $info = @getimagesizefromstring($bytes);
+        $info = $this->leerInfoImagenSinWarnings($bytes);
         $mimeReal = is_array($info) ? strtolower((string) ($info['mime'] ?? '')) : '';
         if ($info === false || ! in_array($mimeReal, $mimesPermitidos, true)) {
             return null;
@@ -1969,6 +1969,23 @@ class SupervisionController extends Controller
             'mime' => $mimeReal,
             'hash' => hash('sha256', $bytes),
         ];
+    }
+
+    /**
+     * @return array<int|string, mixed>|false
+     */
+    private function leerInfoImagenSinWarnings(string $bytes): array|false
+    {
+        $prevHandler = set_error_handler(
+            static fn (int $severity, string $message): bool => ($severity & error_reporting()) !== 0 || $message === ''
+        );
+        try {
+            return getimagesizefromstring($bytes);
+        } finally {
+            if (restore_error_handler() === false && $prevHandler !== null) {
+                Log::warning('No se pudo restaurar el manejador de errores previo en SupervisionController.');
+            }
+        }
     }
 
     private function contieneEnlaceSimbolicoEnAlmacenamiento(string $rutaRelativa): bool

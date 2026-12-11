@@ -18,6 +18,7 @@ use App\Models\Reporte;
 use App\Models\User;
 use App\Services\JwtService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
@@ -429,9 +430,11 @@ class Fase3ExpedienteApiTest extends TestCase
         // C. Foto desde ruta válida via SafeFileResolver (/api/storage/cv_fotos/...) y rechazo de rutas peligrosas
         $relDir = 'cv_fotos/test_f3_'.uniqid();
         $absDir = storage_path('app/public/'.$relDir);
-        @mkdir($absDir, 0775, true);
+        if (! File::isDirectory($absDir)) {
+            $this->assertTrue(File::makeDirectory($absDir, 0775, true, true));
+        }
         $absFile = $absDir.DIRECTORY_SEPARATOR.'avatar.png';
-        file_put_contents($absFile, $this->pngValidoBytes());
+        $this->assertNotFalse(File::put($absFile, $this->pngValidoBytes()));
 
         $symlinkDir = null;
         try {
@@ -459,7 +462,18 @@ class Fase3ExpedienteApiTest extends TestCase
 
             // Enlace simbólico si el sistema operativo permite crearlo sin elevación
             $linkPath = $absDir.DIRECTORY_SEPARATOR.'link_avatar.png';
-            if (@symlink($absFile, $linkPath)) {
+            $enlaceCreado = false;
+            $prevHandler = set_error_handler(
+                static fn (int $severity, string $message): bool => ($severity & error_reporting()) !== 0 || $message === ''
+            );
+            try {
+                $enlaceCreado = symlink($absFile, $linkPath);
+            } finally {
+                if (restore_error_handler() === false && $prevHandler !== null) {
+                    $this->fail('No se pudo restaurar el manejador de errores tras symlink.');
+                }
+            }
+            if ($enlaceCreado) {
                 $symlinkDir = $linkPath;
                 $cv->update(['foto_url' => '/api/storage/'.$relDir.'/link_avatar.png']);
                 $this->withHeaders($supDueno['headers'])
@@ -467,14 +481,11 @@ class Fase3ExpedienteApiTest extends TestCase
                     ->assertStatus(404);
             }
         } finally {
-            if ($symlinkDir !== null && (file_exists($symlinkDir) || is_link($symlinkDir))) {
-                @unlink($symlinkDir);
+            if ($symlinkDir !== null && (is_link($symlinkDir) || File::isFile($symlinkDir))) {
+                $this->assertTrue(File::delete($symlinkDir));
             }
-            if (file_exists($absFile)) {
-                @unlink($absFile);
-            }
-            if (is_dir($absDir)) {
-                @rmdir($absDir);
+            if (File::isDirectory($absDir)) {
+                $this->assertTrue(File::deleteDirectory($absDir));
             }
         }
 

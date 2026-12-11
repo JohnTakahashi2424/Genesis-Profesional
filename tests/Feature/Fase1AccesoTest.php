@@ -156,7 +156,7 @@ class Fase1AccesoTest extends TestCase
         Cache::flush();
 
         // Caso A: es_estudiante_activo = true (sin pasantía aún) -> 200
-        $estActivo = Estudiante::create([
+        Estudiante::create([
             'codigo_estudiante' => 'SME1001',
             'nombres' => 'Activo',
             'apellidos' => 'Padron',
@@ -208,7 +208,7 @@ class Fase1AccesoTest extends TestCase
         ]);
         $loginEgresado->assertStatus(200);
 
-        $this->withHeader('Authorization', 'Bearer ' . $loginEgresado->json('token'))
+        $this->withHeader('Authorization', 'Bearer '.$loginEgresado->json('token'))
             ->getJson('/api/pasante/estado')
             ->assertStatus(200);
 
@@ -235,7 +235,7 @@ class Fase1AccesoTest extends TestCase
             'contrasena' => 'ClaveDemo123#',
         ])->assertStatus(403)->assertJsonPath('codigo', 'CUENTA_INACTIVA');
 
-        $this->withHeader('Authorization', 'Bearer ' . JwtService::generarToken($userInactivoPadron))
+        $this->withHeader('Authorization', 'Bearer '.JwtService::generarToken($userInactivoPadron))
             ->getJson('/api/pasante/estado')
             ->assertStatus(403)
             ->assertJsonPath('codigo', 'CUENTA_INACTIVA');
@@ -260,7 +260,7 @@ class Fase1AccesoTest extends TestCase
             'contrasena' => 'ClaveDemo123#',
         ])->assertStatus(403)->assertJsonPath('codigo', 'CUENTA_INACTIVA');
 
-        $this->withHeader('Authorization', 'Bearer ' . JwtService::generarToken($supSinRegistro))
+        $this->withHeader('Authorization', 'Bearer '.JwtService::generarToken($supSinRegistro))
             ->getJson('/api/supervision/resumen')
             ->assertStatus(403)
             ->assertJsonPath('codigo', 'CUENTA_INACTIVA');
@@ -304,7 +304,7 @@ class Fase1AccesoTest extends TestCase
             'contrasena' => 'ClaveDemo123#',
         ])->assertStatus(403);
 
-        $this->withHeader('Authorization', 'Bearer ' . JwtService::generarToken($adminUser))
+        $this->withHeader('Authorization', 'Bearer '.JwtService::generarToken($adminUser))
             ->getJson('/api/supervision/resumen')
             ->assertStatus(403);
     }
@@ -361,7 +361,7 @@ class Fase1AccesoTest extends TestCase
     public function test_recuperacion_codigo_vigente_89s_y_expirado_91s_y_comando_vinculo(): void
     {
         // Validar ventana exacta 89s vs 91s de CodigoRecuperacion::SEGUNDOS_VIGENCIA
-        $user = User::create([
+        User::create([
             'nombres' => 'Timer',
             'apellidos' => 'User',
             'correo_institucional' => 'timer90@ugb.edu.sv',

@@ -43,7 +43,7 @@ class FotoPerfil extends Model
 
     public function urlVersionada(): string
     {
-        return '/api/perfil/foto/' . $this->user_id . '?v=' . $this->version();
+        return '/api/perfil/foto/'.$this->user_id.'?v='.$this->version();
     }
 
     /**
@@ -93,45 +93,34 @@ class FotoPerfil extends Model
         DB::transaction(function () use ($userId, $mime, $bytes, $tamano, $ancho, $alto, $hash, $ahora): void {
             $existe = DB::table('fotos_perfil')->where('user_id', $userId)->exists();
             $pdo = DB::connection()->getPdo();
-            $stream = fopen('php://temp', 'r+b');
-            if ($stream === false) {
-                throw new \RuntimeException('No se pudo inicializar flujo binario temporal.');
-            }
 
-            try {
-                fwrite($stream, $bytes);
-                rewind($stream);
-
-                if ($existe) {
-                    $stmt = $pdo->prepare(
-                        'UPDATE fotos_perfil SET mime = ?, contenido = ?, tamano = ?, ancho = ?, alto = ?, hash = ?, updated_at = ? WHERE user_id = ?'
-                    );
-                    $stmt->bindValue(1, $mime, \PDO::PARAM_STR);
-                    $stmt->bindValue(2, $stream, \PDO::PARAM_LOB);
-                    $stmt->bindValue(3, $tamano, \PDO::PARAM_INT);
-                    $stmt->bindValue(4, $ancho, \PDO::PARAM_INT);
-                    $stmt->bindValue(5, $alto, \PDO::PARAM_INT);
-                    $stmt->bindValue(6, $hash, \PDO::PARAM_STR);
-                    $stmt->bindValue(7, $ahora, \PDO::PARAM_STR);
-                    $stmt->bindValue(8, $userId, \PDO::PARAM_INT);
-                    $stmt->execute();
-                } else {
-                    $stmt = $pdo->prepare(
-                        'INSERT INTO fotos_perfil (user_id, mime, contenido, tamano, ancho, alto, hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
-                    );
-                    $stmt->bindValue(1, $userId, \PDO::PARAM_INT);
-                    $stmt->bindValue(2, $mime, \PDO::PARAM_STR);
-                    $stmt->bindValue(3, $stream, \PDO::PARAM_LOB);
-                    $stmt->bindValue(4, $tamano, \PDO::PARAM_INT);
-                    $stmt->bindValue(5, $ancho, \PDO::PARAM_INT);
-                    $stmt->bindValue(6, $alto, \PDO::PARAM_INT);
-                    $stmt->bindValue(7, $hash, \PDO::PARAM_STR);
-                    $stmt->bindValue(8, $ahora, \PDO::PARAM_STR);
-                    $stmt->bindValue(9, $ahora, \PDO::PARAM_STR);
-                    $stmt->execute();
-                }
-            } finally {
-                fclose($stream);
+            if ($existe) {
+                $stmt = $pdo->prepare(
+                    'UPDATE fotos_perfil SET mime = ?, contenido = ?, tamano = ?, ancho = ?, alto = ?, hash = ?, updated_at = ? WHERE user_id = ?'
+                );
+                $stmt->bindValue(1, $mime, \PDO::PARAM_STR);
+                $stmt->bindValue(2, $bytes, \PDO::PARAM_LOB);
+                $stmt->bindValue(3, $tamano, \PDO::PARAM_INT);
+                $stmt->bindValue(4, $ancho, \PDO::PARAM_INT);
+                $stmt->bindValue(5, $alto, \PDO::PARAM_INT);
+                $stmt->bindValue(6, $hash, \PDO::PARAM_STR);
+                $stmt->bindValue(7, $ahora, \PDO::PARAM_STR);
+                $stmt->bindValue(8, $userId, \PDO::PARAM_INT);
+                $stmt->execute();
+            } else {
+                $stmt = $pdo->prepare(
+                    'INSERT INTO fotos_perfil (user_id, mime, contenido, tamano, ancho, alto, hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                );
+                $stmt->bindValue(1, $userId, \PDO::PARAM_INT);
+                $stmt->bindValue(2, $mime, \PDO::PARAM_STR);
+                $stmt->bindValue(3, $bytes, \PDO::PARAM_LOB);
+                $stmt->bindValue(4, $tamano, \PDO::PARAM_INT);
+                $stmt->bindValue(5, $ancho, \PDO::PARAM_INT);
+                $stmt->bindValue(6, $alto, \PDO::PARAM_INT);
+                $stmt->bindValue(7, $hash, \PDO::PARAM_STR);
+                $stmt->bindValue(8, $ahora, \PDO::PARAM_STR);
+                $stmt->bindValue(9, $ahora, \PDO::PARAM_STR);
+                $stmt->execute();
             }
         });
 
