@@ -1,8 +1,10 @@
 <?php
 
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\AyudaController;
 use App\Http\Controllers\CvController;
 use App\Http\Controllers\FotoPerfilController;
+use App\Http\Controllers\GestionUsuariosController;
 use App\Http\Controllers\HistorialProgresoController;
 use App\Http\Controllers\InformeFinalController;
 use App\Http\Controllers\NotificacionController;
@@ -59,6 +61,11 @@ Route::prefix('auth')->group(function () {
         ->middleware('throttle:auth-codigo-accion')
         ->name('api.auth.recuperar');
 });
+
+// Ayuda pública previa al inicio de sesión (solo artículos públicos activos)
+Route::get('/ayuda/publica', [AyudaController::class, 'publica'])
+    ->middleware('throttle:ayuda-publica')
+    ->name('api.ayuda.publica');
 
 // Rutas protegidas mediante autenticación JWT
 Route::middleware('jwt.auth')->group(function () {
@@ -154,6 +161,38 @@ Route::middleware('jwt.auth')->group(function () {
         Route::post('/asignar', [SupervisionController::class, 'asignar'])->name('api.supervision.asignar');
         Route::patch('/asignaciones/{pasanteId}', [SupervisionController::class, 'actualizarAsignacion'])->name('api.supervision.asignaciones.update');
         Route::delete('/asignaciones/{pasanteId}', [SupervisionController::class, 'desasignar'])->name('api.supervision.desasignar');
+    });
+
+    // Rutas del Módulo de Ayuda del Producto
+    Route::prefix('ayuda')->group(function () {
+        Route::get('/', [AyudaController::class, 'index'])
+            ->middleware('throttle:ayuda-lectura')
+            ->name('api.ayuda.index');
+        Route::post('/{id}/valoracion', [AyudaController::class, 'valorar'])
+            ->whereNumber('id')
+            ->middleware('throttle:ayuda-valoracion')
+            ->name('api.ayuda.valoracion');
+    });
+
+    // Rutas de Gestión de Usuarios y Personal Administrativo (solo Vicedecano)
+    Route::prefix('gestion')->group(function () {
+        Route::get('/usuarios', [GestionUsuariosController::class, 'usuarios'])
+            ->middleware('throttle:gestion-usuarios-lectura')
+            ->name('api.gestion.usuarios.index');
+        Route::patch('/usuarios/{id}/estado', [GestionUsuariosController::class, 'cambiarEstadoUsuario'])
+            ->whereNumber('id')
+            ->middleware('throttle:gestion-usuarios-escritura')
+            ->name('api.gestion.usuarios.estado');
+        Route::get('/personal', [GestionUsuariosController::class, 'indexPersonal'])
+            ->middleware('throttle:gestion-usuarios-lectura')
+            ->name('api.gestion.personal.index');
+        Route::post('/personal', [GestionUsuariosController::class, 'storePersonal'])
+            ->middleware('throttle:gestion-usuarios-escritura')
+            ->name('api.gestion.personal.store');
+        Route::patch('/personal/{id}', [GestionUsuariosController::class, 'updatePersonal'])
+            ->whereNumber('id')
+            ->middleware('throttle:gestion-usuarios-escritura')
+            ->name('api.gestion.personal.update');
     });
 });
 

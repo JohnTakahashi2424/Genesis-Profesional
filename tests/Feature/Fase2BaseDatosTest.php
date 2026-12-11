@@ -134,7 +134,9 @@ class Fase2BaseDatosTest extends TestCase
     {
         if (DB::getDriverName() === 'pgsql') {
             DB::statement('ALTER TABLE pasantes DROP CONSTRAINT IF EXISTS pasantes_empresa_id_foreign');
+            DB::statement('ALTER TABLE auditoria_usuarios DROP CONSTRAINT IF EXISTS auditoria_usuarios_objetivo_personal_id_foreign');
         }
+        Schema::dropIfExists('auditoria_usuarios');
         Schema::dropIfExists('asignaciones_supervision');
         Schema::dropIfExists('empresas');
         Schema::dropIfExists('personal_administrativo');

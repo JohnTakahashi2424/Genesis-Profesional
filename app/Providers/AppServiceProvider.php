@@ -27,8 +27,8 @@ class AppServiceProvider extends ServiceProvider
             $ip = (string) ($request->ip() ?: '0.0.0.0');
 
             return [
-                Limit::perMinute(5)->by('login-mail:' . $correo),
-                Limit::perMinute(30)->by('login-ip:' . $ip),
+                Limit::perMinute(5)->by('login-mail:'.$correo),
+                Limit::perMinute(30)->by('login-ip:'.$ip),
             ];
         });
 
@@ -37,8 +37,8 @@ class AppServiceProvider extends ServiceProvider
             $ip = (string) ($request->ip() ?: '0.0.0.0');
 
             return [
-                Limit::perMinute(10)->by('verificar-mail:' . $correo),
-                Limit::perMinute(60)->by('verificar-ip:' . $ip),
+                Limit::perMinute(10)->by('verificar-mail:'.$correo),
+                Limit::perMinute(60)->by('verificar-ip:'.$ip),
             ];
         });
 
@@ -59,17 +59,55 @@ class AppServiceProvider extends ServiceProvider
             $ip = (string) ($request->ip() ?: '0.0.0.0');
 
             return [
-                Limit::perMinute(15)->by('accion-mail:' . $correo),
-                Limit::perMinute(60)->by('accion-ip:' . $ip),
+                Limit::perMinute(15)->by('accion-mail:'.$correo),
+                Limit::perMinute(60)->by('accion-ip:'.$ip),
             ];
         });
 
         RateLimiter::for('perfil-foto-subida', function (Request $request) {
             $jwtUser = $request->attributes->get('jwt_user');
-            $userId = is_object($jwtUser) && !empty($jwtUser->id) ? (int) $jwtUser->id : 0;
-            $clave = $userId > 0 ? "user:{$userId}" : 'ip:' . (string) ($request->ip() ?: '0.0.0.0');
+            $userId = is_object($jwtUser) && ! empty($jwtUser->id) ? (int) $jwtUser->id : 0;
+            $clave = $userId > 0 ? "user:{$userId}" : 'ip:'.(string) ($request->ip() ?: '0.0.0.0');
 
-            return Limit::perMinute(10)->by('perfil-foto:' . $clave);
+            return Limit::perMinute(10)->by('perfil-foto:'.$clave);
+        });
+
+        RateLimiter::for('ayuda-lectura', function (Request $request) {
+            $jwtUser = $request->attributes->get('jwt_user');
+            $userId = is_object($jwtUser) && ! empty($jwtUser->id) ? (int) $jwtUser->id : 0;
+            $clave = $userId > 0 ? "user:{$userId}" : 'ip:'.(string) ($request->ip() ?: '0.0.0.0');
+
+            return Limit::perMinute(60)->by('ayuda-lectura:'.$clave);
+        });
+
+        RateLimiter::for('ayuda-valoracion', function (Request $request) {
+            $jwtUser = $request->attributes->get('jwt_user');
+            $userId = is_object($jwtUser) && ! empty($jwtUser->id) ? (int) $jwtUser->id : 0;
+            $clave = $userId > 0 ? "user:{$userId}" : 'ip:'.(string) ($request->ip() ?: '0.0.0.0');
+
+            return Limit::perMinute(30)->by('ayuda-valoracion:'.$clave);
+        });
+
+        RateLimiter::for('ayuda-publica', function (Request $request) {
+            $ip = (string) ($request->ip() ?: '0.0.0.0');
+
+            return Limit::perMinute(60)->by('ayuda-publica:'.$ip);
+        });
+
+        RateLimiter::for('gestion-usuarios-lectura', function (Request $request) {
+            $jwtUser = $request->attributes->get('jwt_user');
+            $userId = is_object($jwtUser) && ! empty($jwtUser->id) ? (int) $jwtUser->id : 0;
+            $clave = $userId > 0 ? "user:{$userId}" : 'ip:'.(string) ($request->ip() ?: '0.0.0.0');
+
+            return Limit::perMinute(60)->by('gestion-lectura:'.$clave);
+        });
+
+        RateLimiter::for('gestion-usuarios-escritura', function (Request $request) {
+            $jwtUser = $request->attributes->get('jwt_user');
+            $userId = is_object($jwtUser) && ! empty($jwtUser->id) ? (int) $jwtUser->id : 0;
+            $clave = $userId > 0 ? "user:{$userId}" : 'ip:'.(string) ($request->ip() ?: '0.0.0.0');
+
+            return Limit::perMinute(30)->by('gestion-escritura:'.$clave);
         });
     }
 }
