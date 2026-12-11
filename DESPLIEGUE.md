@@ -35,8 +35,6 @@ Documento vivo ampliado por módulo antes de llevar cambios a producción.
 3. **Prueba real de entrega de correo:** enviar un código de verificación/recuperación real a una cuenta `@ugb.edu.sv` y confirmar recepción tanto en Bandeja de Entrada como en Correo no deseado / Spam.
 4. **Resolución y protección de IP real tras proxies:** detrás de Render y Vercel, comprobar que Laravel registra la IP pública real del cliente en los límites de tasa (`RateLimiter`) y validar que un cliente no pueda falsificar `X-Forwarded-For` directamente contra el servicio para evadir límites (si el origen permite conexiones directas fuera de Render/Vercel, restringir `trustProxies(at: ...)` a las IP/CIDR confiables del balanceador en lugar de `'*'`).
 5. **Comando previo de vínculo en despliegue:** ejecutar `php artisan personal:vincular-usuarios` de forma repetible para poblar `personal_administrativo.user_id` por correo normalizado antes o durante la transición.
-6. **Sincronización de asignaciones después de migrar:** ejecutar de forma repetible `php artisan asignaciones:sincronizar` después de las migraciones para generar filas en `asignaciones_supervision` (`estado = 'activa'`) a partir de `pasantes.supervisor_id` si faltan y verificar que no existan discrepancias entre ambos campos.
-7. **Datos reales de personal administrativo:** cargar en producción los valores reales de `facultad` y `titulo` (por ejemplo `'Ing.'`, `'MSc.'`) de cada supervisor y vicedecano en `personal_administrativo` (ya que `facultad` es `nullable` sin valor fijo por defecto).
 
 ### 4. Revisiones obligatorias en producción ANTES de publicar (FASE 1)
 1. **Supervisores y vicedecanos sin registro activo en `personal_administrativo`:** ejecutar la consulta de cruce en producción y revisar cuántos usuarios `supervisor` o `vice_decano` carecen de fila activa en `personal_administrativo` (similar al usuario `#2` local); **perderán el acceso** hasta contar con un registro activo en el padrón.
@@ -44,14 +42,7 @@ Documento vivo ampliado por módulo antes de llevar cambios a producción.
 3. **Egresados inactivos en `estudiantes`:** revisar si existen estudiantes marcados con `es_estudiante_activo = false` cuya pasantía sigue en curso (`pasantes.estado = 'en_proceso'`, permitido) o ya culminó (`sin ficha en_proceso`, bloqueado).
 4. **Correos con mayúsculas o espacios:** auditar `users`, `estudiantes` y `personal_administrativo` para confirmar normalización.
 5. **Correo de recuperación en producción (90 segundos):** confirmar entrega real a un buzón `@ugb.edu.sv` (incluido Spam) dentro de la ventana de **1 minuto y 30 segundos**.
-6. **Extensión WEBP y EXIF en Docker (implementado en FASE 5):** `Dockerfile` migrado a `php:8.2-fpm` con `nginx`, compilando GD con `libwebp-dev` y `--with-webp`, además de la extensión `exif` (necesaria para leer y respetar la orientación de fotos tomadas con celular antes de eliminar metadatos EXIF).
-
-### 5. Servidor de producción (`nginx` + `php-fpm`) — FASE 5
-- `Dockerfile`, `docker/nginx.conf.template`, `docker/php-fpm.conf` y `docker-entrypoint.sh` reemplazan `php artisan serve` por `nginx` (frente único en `0.0.0.0:$PORT`, `worker_processes 1`, `client_max_body_size 50M` y bloqueo de acceso estático directo a `/storage/`) más `php-fpm` (`clear_env = no`, `pm = dynamic`, `pm.max_children = 4`).
-- **Cálculo provisional de procesos (`4` workers PHP-FPM, pendiente de confirmar plan de Render):**
-  - En contenedor base de **512 MB RAM**: SO + Nginx + PHP-FPM master consumen ~60–70 MB; 4 workers PHP-FPM a ~70 MB RSS promedio suman ~280 MB (~350 MB totales, dejando ~160 MB de margen para picos de GD/PDF).
-  - En PostgreSQL: como máximo **4 conexiones simultáneas** (1 por worker activo), muy por debajo de `max_connections` típico.
-  - Cuando se confirme el plan exacto de Render (RAM y plan de PostgreSQL), ajustar `pm.max_children` en `docker/php-fpm.conf` si corresponde.
+6. **Extensión WEBP en Docker (pendiente para FASE 4 / FASE 5):** el PHP local ya dispone de soporte WebP en GD, pero `Dockerfile` actualmente compila GD sin `libwebp-dev` ni `--with-webp`; deberá añadirse en la imagen antes de procesar fotos en producción.
 
 ---
 
