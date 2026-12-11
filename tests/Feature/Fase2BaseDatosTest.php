@@ -2,17 +2,17 @@
 
 namespace Tests\Feature;
 
-use App\Models\AsignacionSupervision;
 use App\Models\Estudiante;
 use App\Models\InformeFinal;
 use App\Models\Notificacion;
-use App\Models\Pasante;
-use App\Models\PersonalAdministrativo;
 use App\Models\Reporte;
 use App\Models\User;
 use App\Services\JwtService;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 class Fase2BaseDatosTest extends TestCase
@@ -74,7 +74,7 @@ class Fase2BaseDatosTest extends TestCase
             'rol' => 'estudiante',
             'estado' => 'activo',
         ]);
-        $headers = ['Authorization' => 'Bearer ' . JwtService::generarToken($user)];
+        $headers = ['Authorization' => 'Bearer '.JwtService::generarToken($user)];
 
         // Simular fallo al insertar cualquier notificación (DB caída/constraint en notificaciones)
         Notificacion::creating(static function (): bool {
@@ -128,5 +128,30 @@ class Fase2BaseDatosTest extends TestCase
         $this->assertDatabaseHas('informes_finales', ['id' => $infRes->json('data.id'), 'institucion' => 'Empresa Notif']);
 
         Notificacion::flushEventListeners();
+    }
+
+    public function test_despliegue_verificar_reporta_pendiente_en_esquema_sin_migraciones_nuevas(): void
+    {
+        if (DB::getDriverName() === 'pgsql') {
+            DB::statement('ALTER TABLE pasantes DROP CONSTRAINT IF EXISTS pasantes_empresa_id_foreign');
+        }
+        Schema::dropIfExists('asignaciones_supervision');
+        Schema::dropIfExists('empresas');
+        Schema::dropIfExists('personal_administrativo');
+        Schema::create('personal_administrativo', function (Blueprint $table): void {
+            $table->id();
+            $table->string('nombres', 100);
+            $table->string('apellidos', 100);
+            $table->string('correo_institucional', 100)->unique();
+            $table->string('password');
+            $table->string('cargo', 50)->default('supervisor');
+            $table->timestamps();
+        });
+
+        $this->artisan('despliegue:verificar')
+            ->expectsOutputToContain('[PENDIENTE] se crea en la migración 2026_12_08_000001_update_personal_administrativo_add_rol_estado_contacto')
+            ->expectsOutputToContain('[PENDIENTE] se crea en la migración 2026_12_09_000001_create_asignaciones_supervision_table')
+            ->expectsOutputToContain('[PENDIENTE] se crea en la migración 2026_12_10_000001_create_estudiantes_asignados_schema')
+            ->assertExitCode(0);
     }
 }
