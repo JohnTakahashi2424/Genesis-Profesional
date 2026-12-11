@@ -1,15 +1,19 @@
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
 import axios from 'axios'
 import { authStorage } from '../utils/storage'
 import { logger } from '../utils/logger'
 import { normalizarRolUsuario, resolverNavegacionPanel, mapPathToItem, extraerPasanteIdDeRuta, resolverBasePathPanel } from '../utils/routing'
 import { navegarHistorial } from '../utils/navegacion'
+import { resolverSeccionAyudaDesdePanel } from '../utils/ayuda'
 import ProximamenteModulo from './ProximamenteModulo.vue'
 import FotoPerfilModal from './FotoPerfilModal.vue'
 import VicedecanoAsignacion from './VicedecanoAsignacion.vue'
 import SupervisorEstudiantesLista from './SupervisorEstudiantesLista.vue'
 import SupervisorExpediente from './SupervisorExpediente.vue'
+
+const AyudaModulo = defineAsyncComponent(() => import('./AyudaModulo.vue'))
+const VicedecanoUsuarios = defineAsyncComponent(() => import('./VicedecanoUsuarios.vue'))
 import { cargarBlobFotoProtegida, esUrlFotoProtegida } from '../utils/fotoPerfil'
 import { cacheFotosSupervision } from '../utils/fotoCache'
 import { construirConfigPolling, crearControladorPolling, extraerEtagCabecera } from '../utils/pollingEnVivo'
@@ -93,6 +97,12 @@ const gestionVicedecano = ref({
 
 // Expediente activo (FASE 5)
 const pasanteExpedienteId = ref(null)
+const ayudaSeccionInicial = ref('')
+
+const abrirAyuda = (seccion = '') => {
+  ayudaSeccionInicial.value = typeof seccion === 'string' ? seccion : ''
+  navegarA('ayuda')
+}
 
 const rolActual = computed(() => {
   return normalizarRolUsuario(props.rolUsuario || perfil.value?.rol || usuario.value?.rol || 'supervisor')
@@ -316,7 +326,7 @@ const manejarPopState = () => {
 onMounted(async () => {
   usuario.value = authStorage.getUser()
   const inicial = mapPathToItem(window.location.pathname)
-  itemActivo.value = ['inicio', 'estudiantes', 'progreso', 'reportes', 'asignaciones'].includes(inicial)
+  itemActivo.value = ['inicio', 'estudiantes', 'progreso', 'reportes', 'asignaciones', 'usuarios', 'ayuda'].includes(inicial)
     ? inicial
     : 'inicio'
   pasanteExpedienteId.value = itemActivo.value === 'estudiantes'
@@ -471,6 +481,58 @@ const handleLogout = () => {
           </button>
 
           <button
+            v-if="esVicedecano"
+            type="button"
+            @click="navegarA('usuarios')"
+            class="w-full flex items-center gap-3.5 px-6 py-3 text-[15px] font-medium transition-all cursor-pointer rounded-none text-left"
+            :class="itemActivo === 'usuarios' ? 'bg-[#000B58] text-white' : 'text-gray-800 hover:bg-gray-50'"
+          >
+            <svg
+              aria-hidden="true"
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              class="w-6 h-6 shrink-0"
+              :class="itemActivo === 'usuarios' ? 'text-white' : 'text-[#000B58]'"
+            >
+              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+              <circle cx="9" cy="7" r="4" />
+              <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+              <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+            </svg>
+            <span>Usuarios</span>
+          </button>
+
+          <button
+            type="button"
+            @click="abrirAyuda('')"
+            class="w-full flex items-center gap-3.5 px-6 py-3 text-[15px] font-medium transition-all cursor-pointer rounded-none text-left"
+            :class="itemActivo === 'ayuda' ? 'bg-[#000B58] text-white' : 'text-gray-800 hover:bg-gray-50'"
+          >
+            <svg
+              aria-hidden="true"
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              class="w-6 h-6 shrink-0"
+              :class="itemActivo === 'ayuda' ? 'text-white' : 'text-[#000B58]'"
+            >
+              <circle cx="12" cy="12" r="10" />
+              <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+              <path d="M12 17h.01" />
+            </svg>
+            <span>Ayuda</span>
+          </button>
+
+          <button
             type="button"
             @click="handleLogout"
             class="w-full flex items-center gap-3.5 px-6 py-3 text-[15px] font-medium text-gray-800 hover:bg-gray-50 transition-all cursor-pointer rounded-none text-left mt-3"
@@ -504,6 +566,16 @@ const handleLogout = () => {
           </div>
 
           <div class="flex items-center gap-3.5 self-end sm:self-auto">
+            <button
+              v-if="itemActivo !== 'ayuda'"
+              type="button"
+              @click="abrirAyuda(resolverSeccionAyudaDesdePanel(itemActivo, { esSupervision: true, pasanteExpedienteId }))"
+              aria-label="Abrir ayuda de esta sección"
+              title="Ayuda de esta sección"
+              class="w-9 h-9 rounded-full border border-[#000B58]/30 bg-white text-[#000B58] hover:bg-[#000B58] hover:text-white font-semibold text-sm flex items-center justify-center transition-colors cursor-pointer shrink-0 focus:outline-none focus:ring-2 focus:ring-[#000B58]/40"
+            >
+              ?
+            </button>
             <div class="text-right">
               <div class="text-[16px] font-normal text-black leading-tight whitespace-nowrap">
                 {{ nombreCompleto }}
@@ -896,6 +968,20 @@ const handleLogout = () => {
           v-else-if="itemActivo === 'asignaciones' && esVicedecano"
           @actualizado="cargarResumen"
           @feedback="mostrarFeedback"
+        />
+
+        <!-- VISTA 5B: GESTIÓN DE USUARIOS (VICEDECANO — ÉPICA 2) -->
+        <VicedecanoUsuarios
+          v-else-if="itemActivo === 'usuarios' && esVicedecano"
+          @actualizado="cargarResumen"
+          @feedback="mostrarFeedback"
+        />
+
+        <!-- VISTA 6: AYUDA DEL PRODUCTO (CARGA DINÁMICA) -->
+        <AyudaModulo
+          v-else-if="itemActivo === 'ayuda'"
+          :seccion-inicial="ayudaSeccionInicial"
+          @volver="navegarA('inicio')"
         />
         </div>
       </main>
