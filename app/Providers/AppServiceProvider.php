@@ -63,5 +63,13 @@ class AppServiceProvider extends ServiceProvider
                 Limit::perMinute(60)->by('accion-ip:' . $ip),
             ];
         });
+
+        RateLimiter::for('perfil-foto-subida', function (Request $request) {
+            $jwtUser = $request->attributes->get('jwt_user');
+            $userId = is_object($jwtUser) && !empty($jwtUser->id) ? (int) $jwtUser->id : 0;
+            $clave = $userId > 0 ? "user:{$userId}" : 'ip:' . (string) ($request->ip() ?: '0.0.0.0');
+
+            return Limit::perMinute(10)->by('perfil-foto:' . $clave);
+        });
     }
 }

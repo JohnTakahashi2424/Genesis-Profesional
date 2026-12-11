@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\AsignacionSupervision;
 use App\Models\CurriculumVitae;
 use App\Models\Estudiante;
 use App\Models\HistorialProgreso;
@@ -91,12 +92,18 @@ class IdorAuthorizationAuditTest extends TestCase
         $this->headersSupervisor = ['Authorization' => 'Bearer ' . JwtService::generarToken($this->supervisor)];
 
         // Asignar usuarioA (pero no usuarioB) a este supervisor según la regla central de acceso
-        Pasante::create([
+        $pasanteA = Pasante::create([
             'user_id' => $this->usuarioA->id,
             'supervisor_id' => $this->supervisor->id,
             'area' => 'Sistemas',
             'tipo_pasantia' => 'interna',
             'estado' => 'en_proceso',
+        ]);
+        AsignacionSupervision::create([
+            'pasante_id' => $pasanteA->id,
+            'supervisor_id' => $this->supervisor->id,
+            'estado' => 'activa',
+            'fecha_asignacion' => now(),
         ]);
     }
 

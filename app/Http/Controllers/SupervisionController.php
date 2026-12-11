@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\AsignacionSupervision;
 use App\Models\CurriculumVitae;
+use App\Models\FotoPerfil;
 use App\Models\InformeFinal;
 use App\Models\Notificacion;
 use App\Models\Pasante;
@@ -112,7 +113,8 @@ class SupervisionController extends Controller
         $query = $this->consultaPasantesAutorizados($request, $authUserId, $esVicedecano);
 
         if ($esVicedecano && $request->filled('supervisor_id')) {
-            $query->where('supervisor_id', (int) $request->query('supervisor_id'));
+            $supFiltroId = (int) $request->query('supervisor_id');
+            $query->whereHas('asignacionActiva', fn ($q) => $q->where('supervisor_id', $supFiltroId));
         }
 
         $pasantes = $query->orderByDesc('updated_at')->get();
@@ -160,12 +162,12 @@ class SupervisionController extends Controller
         $esVicedecano = $this->esRolVicedecano($request);
 
         $pasante = Pasante::with([
-            'user',
+            'user.fotoPerfil:id,user_id,hash,updated_at',
             'estudiante',
-            'supervisor',
             'curriculumVitae',
             'reportes' => fn ($q) => $q->withCount('actividades')->orderByDesc('created_at'),
             'informesFinales' => fn ($q) => $q->withCount('reportes')->orderByDesc('created_at'),
+            'asignacionActiva.supervisor',
             'asignacionesSupervision.supervisor',
             'asignacionesSupervision.asignadoPor',
         ])->find($pasanteId);
@@ -177,7 +179,7 @@ class SupervisionController extends Controller
             ], 404);
         }
 
-        if (!$esVicedecano && (int) $pasante->supervisor_id !== $authUserId) {
+        if (!$this->puedeSupervisarPasante($request, $pasante)) {
             return $this->respuestaNoAutorizado('No tienes autorización para consultar el expediente de este pasante.');
         }
 
@@ -520,15 +522,14 @@ class SupervisionController extends Controller
         $this->sincronizarEstudiantesRegistradosComoPasantes();
 
         $pasantes = Pasante::with([
-            'user',
+            'user.fotoPerfil:id,user_id,hash,updated_at',
             'estudiante',
-            'supervisor',
             'curriculumVitae',
             'reportes',
             'informesFinales',
-            'asignacionActiva',
+            'asignacionActiva.supervisor',
         ])
-            ->orderByRaw('CASE WHEN supervisor_id IS NULL THEN 0 ELSE 1 END')
+            ->orderByRaw("CASE WHEN EXISTS (SELECT 1 FROM asignaciones_supervision a WHERE a.pasante_id = pasantes.id AND a.estado = 'activa') THEN 1 ELSE 0 END")
             ->orderByDesc('updated_at')
             ->get();
 
@@ -601,7 +602,10 @@ class SupervisionController extends Controller
 
         $asignaciones = DB::transaction(function () use ($idsPasantes, $supervisorUser, $authUserId, $facultad, $observaciones) {
             $creadas = [];
-            $pasantes = Pasante::with(['user', 'estudiante'])->whereIn('id', $idsPasantes->all())->get();
+            $pasantes = Pasante::with(['user', 'estudiante'])
+                ->whereIn('id', $idsPasantes->all())
+                ->lockForUpdate()
+                ->get();
 
             foreach ($pasantes as $pasante) {
                 AsignacionSupervision::where('pasante_id', $pasante->id)
@@ -715,23 +719,27 @@ class SupervisionController extends Controller
             return false;
         }
 
-        return (int) $pasante->supervisor_id === (int) $this->obtenerUsuarioIdJwt($request);
+        $authUserId = (int) $this->obtenerUsuarioIdJwt($request);
+
+        return AsignacionSupervision::where('pasante_id', $pasante->id)
+            ->where('supervisor_id', $authUserId)
+            ->where('estado', 'activa')
+            ->exists();
     }
 
     private function consultaPasantesAutorizados(Request $request, int $authUserId, bool $esVicedecano)
     {
         $query = Pasante::with([
-            'user',
+            'user.fotoPerfil:id,user_id,hash,updated_at',
             'estudiante',
-            'supervisor',
             'curriculumVitae',
             'reportes',
             'informesFinales',
-            'asignacionActiva',
+            'asignacionActiva.supervisor',
         ]);
 
         if (!$esVicedecano) {
-            $query->where('supervisor_id', $authUserId);
+            $query->whereHas('asignacionActiva', fn ($q) => $q->where('supervisor_id', $authUserId));
         }
 
         return $query;
@@ -817,9 +825,19 @@ class SupervisionController extends Controller
             default => 'Fase 1',
         };
 
-        $supervisorNombre = $pasante->supervisor
-            ? trim("{$pasante->supervisor->nombres} {$pasante->supervisor->apellidos}")
+        $asignacionActiva = $pasante->relationLoaded('asignacionActiva')
+            ? $pasante->asignacionActiva
+            : $pasante->asignacionActiva()->with('supervisor')->first();
+        $supervisorUser = $asignacionActiva?->supervisor;
+        $supervisorNombre = $supervisorUser
+            ? trim("{$supervisorUser->nombres} {$supervisorUser->apellidos}")
             : null;
+
+        $fotoPerfil = $pasante->relationLoaded('user') && $pasante->user?->relationLoaded('fotoPerfil')
+            ? $pasante->user->fotoPerfil
+            : ($pasante->user_id
+                ? FotoPerfil::select(['id', 'user_id', 'hash', 'updated_at'])->where('user_id', $pasante->user_id)->first()
+                : null);
 
         return [
             'pasante_id' => $pasante->id,
@@ -830,6 +848,7 @@ class SupervisionController extends Controller
             'apellidos' => $pasante->user?->apellidos ?? $pasante->estudiante?->apellidos ?? '',
             'nombre_completo' => $this->nombreDesdePasante($pasante),
             'correo' => $pasante->user?->correo_institucional ?? $pasante->estudiante?->correo_secundario,
+            'foto_url' => $fotoPerfil?->urlVersionada(),
             'telefono' => $pasante->estudiante?->celular ?? $pasante->estudiante?->telefono,
             'carrera' => $pasante->estudiante?->carrera ?? $pasante->area,
             'area' => $pasante->area,
@@ -845,7 +864,7 @@ class SupervisionController extends Controller
             ],
             'progreso_porcentaje' => min(100, $progreso),
             'horas_aprobadas' => (float) $pasante->horas_aprobadas,
-            'supervisor_id' => $pasante->supervisor_id,
+            'supervisor_id' => $asignacionActiva?->supervisor_id,
             'supervisor_nombre' => $supervisorNombre,
             'tiene_cv' => $tieneCv,
             'cv_id' => $cv?->id,
@@ -854,7 +873,7 @@ class SupervisionController extends Controller
             'reportes_pendientes' => $reportesPendientes,
             'informe_final_id' => $ultimoInforme?->id,
             'informe_final_estado' => $ultimoInforme?->estado,
-            'fecha_asignacion' => optional($pasante->asignacionActiva?->fecha_asignacion)->toISOString(),
+            'fecha_asignacion' => optional($asignacionActiva?->fecha_asignacion)->toISOString(),
         ];
     }
 
@@ -901,6 +920,10 @@ class SupervisionController extends Controller
             default => '',
         };
 
+        $foto = FotoPerfil::select(['id', 'user_id', 'hash', 'updated_at'])
+            ->where('user_id', $userId)
+            ->first();
+
         return [
             'id' => $userId,
             'titulo' => $titulo,
@@ -912,6 +935,7 @@ class SupervisionController extends Controller
             'cargo' => $cargo,
             'facultad' => trim((string) ($personal?->facultad ?? '')),
             'telefono' => $personal?->telefono,
+            'foto_url' => $foto?->urlVersionada(),
         ];
     }
 
@@ -933,10 +957,14 @@ class SupervisionController extends Controller
             ->where('estado', 'activo')
             ->get();
 
-        $conteosPorSupervisor = Pasante::selectRaw('supervisor_id, COUNT(*) as total')
-            ->whereNotNull('supervisor_id')
+        $conteosPorSupervisor = AsignacionSupervision::selectRaw('supervisor_id, COUNT(*) as total')
+            ->where('estado', 'activa')
             ->groupBy('supervisor_id')
             ->pluck('total', 'supervisor_id');
+
+        $fotosPorUsuario = FotoPerfil::select(['id', 'user_id', 'hash', 'updated_at'])
+            ->get()
+            ->keyBy('user_id');
 
         $procesadosUserIds = [];
         $resultado = [];
@@ -960,6 +988,7 @@ class SupervisionController extends Controller
                 'correo' => $per->correo_institucional,
                 'facultad' => trim((string) ($per->facultad ?? '')),
                 'telefono' => $per->telefono,
+                'foto_url' => $userId ? $fotosPorUsuario->get($userId)?->urlVersionada() : null,
                 'cuenta_registrada' => $userId !== null,
                 'asignable' => $userId !== null,
                 'total_pasantes_asignados' => $userId ? (int) ($conteosPorSupervisor[$userId] ?? 0) : 0,
@@ -984,6 +1013,7 @@ class SupervisionController extends Controller
                 'correo' => $u->correo_institucional,
                 'facultad' => '',
                 'telefono' => null,
+                'foto_url' => $fotosPorUsuario->get($u->id)?->urlVersionada(),
                 'cuenta_registrada' => true,
                 'asignable' => true,
                 'total_pasantes_asignados' => (int) ($conteosPorSupervisor[$u->id] ?? 0),

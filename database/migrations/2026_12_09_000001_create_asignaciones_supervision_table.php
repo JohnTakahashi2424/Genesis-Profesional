@@ -15,7 +15,7 @@ return new class extends Migration
         if (Schema::hasTable('personal_administrativo') && !Schema::hasColumn('personal_administrativo', 'facultad')) {
             Schema::table('personal_administrativo', function (Blueprint $table) {
                 $table->string('facultad', 150)
-                    ->default('Facultad de Ciencias y Tecnología')
+                    ->nullable()
                     ->after('direccion');
             });
         }
@@ -33,7 +33,7 @@ return new class extends Migration
                     ->nullable()
                     ->constrained('users')
                     ->nullOnDelete();
-                $table->string('facultad', 150)->default('Facultad de Ciencias y Tecnología');
+                $table->string('facultad', 150)->nullable();
                 $table->string('estado', 30)->default('activa');
                 $table->text('observaciones')->nullable();
                 $table->timestamp('fecha_asignacion')->useCurrent();

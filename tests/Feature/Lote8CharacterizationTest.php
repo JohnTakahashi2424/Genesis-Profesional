@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\AsignacionSupervision;
 use App\Models\CodigoRecuperacion;
 use App\Models\CurriculumVitae;
 use App\Models\Estudiante;
@@ -496,6 +497,12 @@ class Lote8CharacterizationTest extends TestCase
             'area' => 'Desarrollo Web',
             'tipo_pasantia' => 'interna',
             'estado' => 'en_proceso',
+        ]);
+        AsignacionSupervision::create([
+            'pasante_id' => $pasante->id,
+            'supervisor_id' => $this->supervisor->id,
+            'estado' => 'activa',
+            'fecha_asignacion' => now(),
         ]);
 
         $this->withHeaders($this->headers)

@@ -225,4 +225,76 @@ class Fase3PanelPrincipalTest extends TestCase
             ->patchJson("/api/supervision/estudiantes/{$pEnProcesoConInformeAprobado->id}/estado", ['estado' => 'completada'])
             ->assertStatus(200);
     }
+
+    public function test_fuente_unica_asignaciones_supervision_y_comando_sincronizar(): void
+    {
+        $sup = $this->crearPersonal('unica.f3@ugb.edu.sv', 'supervisor', 'Carlos', 'Fuente');
+
+        // Pasante creado únicamente con pasantes.supervisor_id y SIN fila en asignaciones_supervision
+        $pasanteSoloColumna = $this->crearPasanteAsignado('SMF501', null, 'en_proceso');
+        $pasanteSoloColumna->update(['supervisor_id' => $sup['user']->id]);
+
+        // Antes de sincronizar: panel, listados y permisos coinciden en NO considerarlo asignado
+        $this->withHeaders($sup['headers'])->getJson('/api/supervision/resumen')
+            ->assertStatus(200)
+            ->assertJsonPath('resumen.total_asignados', 0);
+
+        $this->withHeaders($sup['headers'])->getJson('/api/supervision/estudiantes')
+            ->assertStatus(200)
+            ->assertJsonCount(0, 'data');
+
+        $this->withHeaders($sup['headers'])->getJson("/api/supervision/estudiantes/{$pasanteSoloColumna->id}")
+            ->assertStatus(403);
+
+        $this->withHeaders($sup['headers'])->postJson('/api/notificaciones', [
+            'user_id' => $pasanteSoloColumna->user_id,
+            'titulo' => 'Aviso',
+            'mensaje' => 'Sin asignacion activa',
+        ])->assertStatus(403);
+
+        // despliegue:verificar reporta la inconsistencia antes de sincronizar
+        $this->artisan('despliegue:verificar')
+            ->expectsOutputToContain("Pasantes con supervisor_id pero sin asignación 'activa'")
+            ->assertExitCode(0);
+
+        // Ejecutar comando repetible asignaciones:sincronizar
+        $this->artisan('asignaciones:sincronizar')
+            ->expectsOutputToContain('Asignaciones activas creadas: 1')
+            ->assertExitCode(0);
+
+        // Segunda ejecución idempotente: crea 0 adicionales
+        $this->artisan('asignaciones:sincronizar')
+            ->expectsOutputToContain('Asignaciones activas creadas: 0')
+            ->assertExitCode(0);
+
+        // Después de sincronizar: panel, listados y permisos ahora coinciden en verlo asignado
+        $this->withHeaders($sup['headers'])->getJson('/api/supervision/resumen')
+            ->assertStatus(200)
+            ->assertJsonPath('resumen.total_asignados', 1);
+
+        $this->withHeaders($sup['headers'])->getJson('/api/supervision/estudiantes')
+            ->assertStatus(200)
+            ->assertJsonCount(1, 'data');
+
+        $this->withHeaders($sup['headers'])->getJson("/api/supervision/estudiantes/{$pasanteSoloColumna->id}")
+            ->assertStatus(200);
+
+        $this->withHeaders($sup['headers'])->postJson('/api/notificaciones', [
+            'user_id' => $pasanteSoloColumna->user_id,
+            'titulo' => 'Aviso',
+            'mensaje' => 'Ya sincronizado',
+        ])->assertStatus(201);
+
+        // Si pasantes.supervisor_id queda desincronizado respecto a la asignación activa, ambos comandos lo reportan
+        $otroSup = $this->crearPersonal('otro.f3@ugb.edu.sv', 'supervisor', 'Otro', 'Sup');
+        $pasanteSoloColumna->update(['supervisor_id' => $otroSup['user']->id]);
+
+        $this->artisan('asignaciones:sincronizar')
+            ->expectsOutputToContain('Discrepancias activas')
+            ->assertExitCode(0);
+
+        $this->artisan('despliegue:verificar')
+            ->expectsOutputToContain("Asignaciones 'activa' cuyo supervisor_id no coincide con pasantes.supervisor_id: 1")
+            ->assertExitCode(0);
+    }
 }

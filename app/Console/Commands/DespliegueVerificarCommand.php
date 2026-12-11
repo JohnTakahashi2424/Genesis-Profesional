@@ -38,6 +38,49 @@ class DespliegueVerificarCommand extends Command
             true
         );
 
+        // 1b. Consistencia entre pasantes.supervisor_id y asignaciones_supervision (estado = 'activa')
+        $sinAsignacionActiva = (int) (DB::selectOne("
+            SELECT COUNT(*) AS total
+            FROM pasantes p
+            WHERE p.supervisor_id IS NOT NULL
+              AND NOT EXISTS (
+                  SELECT 1 FROM asignaciones_supervision a
+                  WHERE a.pasante_id = p.id
+                    AND a.estado = 'activa'
+              )
+        ")->total ?? 0);
+        $this->reportarConteo(
+            "Pasantes con supervisor_id pero sin asignación 'activa' (ejecuta php artisan asignaciones:sincronizar)",
+            $sinAsignacionActiva,
+            false
+        );
+
+        $desincronizadas = (int) (DB::selectOne("
+            SELECT COUNT(*) AS total
+            FROM asignaciones_supervision a
+            INNER JOIN pasantes p ON p.id = a.pasante_id
+            WHERE a.estado = 'activa'
+              AND COALESCE(p.supervisor_id, 0) <> a.supervisor_id
+        ")->total ?? 0);
+        $this->reportarConteo(
+            "Asignaciones 'activa' cuyo supervisor_id no coincide con pasantes.supervisor_id",
+            $desincronizadas,
+            false
+        );
+
+        // 1c. Existencia de tablas heredadas (postulaciones / usuarios)
+        $tablasHeredadas = [];
+        foreach (['postulaciones', 'usuarios'] as $tablaLegacy) {
+            if (\Illuminate\Support\Facades\Schema::hasTable($tablaLegacy)) {
+                $tablasHeredadas[] = $tablaLegacy;
+            }
+        }
+        $this->reportarConteo(
+            'Tablas heredadas presentes en la base de datos (' . (empty($tablasHeredadas) ? 'ninguna' : implode(', ', $tablasHeredadas)) . ')',
+            count($tablasHeredadas),
+            false
+        );
+
         // 2. Índices inválidos en PostgreSQL
         if (DB::getDriverName() === 'pgsql') {
             $invalidos = DB::select("

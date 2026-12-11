@@ -68,6 +68,14 @@ class User extends Authenticatable
     }
 
     /**
+     * Foto de perfil almacenada en PostgreSQL (tabla separada fotos_perfil).
+     */
+    public function fotoPerfil()
+    {
+        return $this->hasOne(FotoPerfil::class, 'user_id', 'id');
+    }
+
+    /**
      * Relación con el historial de progreso del usuario web.
      */
     public function historialProgreso()

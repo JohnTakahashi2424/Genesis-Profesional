@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Http\Controllers\AuthController;
+use App\Models\AsignacionSupervision;
 use App\Models\CodigoRecuperacion;
 use App\Models\Estudiante;
 use App\Models\HistorialProgreso;
@@ -448,9 +449,13 @@ class Lote7CharacterizationTest extends TestCase
             'rol' => 'supervisor',
             'estado' => 'activo',
         ]);
-        Pasante::updateOrCreate(
+        $pasante = Pasante::updateOrCreate(
             ['user_id' => $this->estudiante->id],
             ['supervisor_id' => $supervisor->id, 'area' => 'Sistemas', 'tipo_pasantia' => 'interna', 'estado' => 'en_proceso']
+        );
+        AsignacionSupervision::updateOrCreate(
+            ['pasante_id' => $pasante->id, 'estado' => 'activa'],
+            ['supervisor_id' => $supervisor->id, 'fecha_asignacion' => now()]
         );
         $supHeaders = ['Authorization' => 'Bearer ' . JwtService::generarToken($supervisor)];
 
@@ -558,9 +563,13 @@ class Lote7CharacterizationTest extends TestCase
             'rol' => 'supervisor',
             'estado' => 'activo',
         ]);
-        Pasante::updateOrCreate(
+        $pasante = Pasante::updateOrCreate(
             ['user_id' => $this->estudiante->id],
             ['supervisor_id' => $supervisor->id, 'area' => 'Sistemas', 'tipo_pasantia' => 'interna', 'estado' => 'en_proceso']
+        );
+        AsignacionSupervision::updateOrCreate(
+            ['pasante_id' => $pasante->id, 'estado' => 'activa'],
+            ['supervisor_id' => $supervisor->id, 'fecha_asignacion' => now()]
         );
         $supHeaders = ['Authorization' => 'Bearer ' . JwtService::generarToken($supervisor)];
 

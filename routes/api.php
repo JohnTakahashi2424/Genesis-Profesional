@@ -5,6 +5,7 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\RecuperacionPasswordController;
 use App\Http\Controllers\PasantiaController;
 use App\Http\Controllers\CvController;
+use App\Http\Controllers\FotoPerfilController;
 use App\Http\Controllers\ReporteController;
 use App\Http\Controllers\HistorialProgresoController;
 use App\Http\Controllers\NotificacionController;
@@ -66,6 +67,17 @@ Route::middleware('jwt.auth')->group(function () {
 
     // Rutas de Pasantías
     Route::get('/pasante/estado', [PasantiaController::class, 'obtenerEstado'])->name('api.pasante.estado');
+
+    // Foto de perfil de usuario (almacenada en PostgreSQL / tabla fotos_perfil)
+    Route::prefix('perfil/foto')->group(function () {
+        Route::post('/', [FotoPerfilController::class, 'store'])
+            ->middleware('throttle:perfil-foto-subida')
+            ->name('api.perfil.foto.store');
+        Route::delete('/', [FotoPerfilController::class, 'destroy'])
+            ->name('api.perfil.foto.destroy');
+        Route::get('/{userId}', [FotoPerfilController::class, 'show'])
+            ->name('api.perfil.foto.show');
+    });
 
     // Rutas del Módulo de Portafolio
     Route::prefix('portafolio')->group(function () {

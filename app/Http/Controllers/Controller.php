@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AsignacionSupervision;
 use App\Models\Pasante;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
@@ -95,7 +96,8 @@ abstract class Controller
     }
 
     /**
-     * Devuelve los user_id de pasantes actualmente asignados a un supervisor.
+     * Devuelve los user_id de pasantes actualmente asignados a un supervisor
+     * usando asignaciones_supervision (estado = 'activa') como fuente de verdad.
      *
      * @return list<int>
      */
@@ -105,8 +107,11 @@ abstract class Controller
             return [];
         }
 
-        return Pasante::where('supervisor_id', $supervisorUserId)
-            ->pluck('user_id')
+        return AsignacionSupervision::query()
+            ->join('pasantes', 'pasantes.id', '=', 'asignaciones_supervision.pasante_id')
+            ->where('asignaciones_supervision.supervisor_id', $supervisorUserId)
+            ->where('asignaciones_supervision.estado', 'activa')
+            ->pluck('pasantes.user_id')
             ->map(static fn ($id): int => (int) $id)
             ->filter(static fn (int $id): bool => $id > 0)
             ->unique()
@@ -115,7 +120,8 @@ abstract class Controller
     }
 
     /**
-     * Devuelve los id de ficha pasante actualmente asignados a un supervisor.
+     * Devuelve los id de ficha pasante actualmente asignados a un supervisor
+     * usando asignaciones_supervision (estado = 'activa') como fuente de verdad.
      *
      * @return list<int>
      */
@@ -125,8 +131,9 @@ abstract class Controller
             return [];
         }
 
-        return Pasante::where('supervisor_id', $supervisorUserId)
-            ->pluck('id')
+        return AsignacionSupervision::where('supervisor_id', $supervisorUserId)
+            ->where('estado', 'activa')
+            ->pluck('pasante_id')
             ->map(static fn ($id): int => (int) $id)
             ->filter(static fn (int $id): bool => $id > 0)
             ->unique()
@@ -136,7 +143,7 @@ abstract class Controller
 
     /**
      * Regla central de supervisión sobre otro usuario:
-     * vice_decano/admin = todos; supervisor = solo asignados actuales.
+     * vice_decano = todos; supervisor = solo asignaciones activas actuales.
      */
     protected function puedeSupervisarUsuario(Request $request, int $targetUserId): bool
     {
@@ -150,8 +157,11 @@ abstract class Controller
         }
 
         if ($this->esSupervisor($request)) {
-            return Pasante::where('user_id', $targetUserId)
-                ->where('supervisor_id', $authUserId)
+            return AsignacionSupervision::query()
+                ->join('pasantes', 'pasantes.id', '=', 'asignaciones_supervision.pasante_id')
+                ->where('pasantes.user_id', $targetUserId)
+                ->where('asignaciones_supervision.supervisor_id', $authUserId)
+                ->where('asignaciones_supervision.estado', 'activa')
                 ->exists();
         }
 
