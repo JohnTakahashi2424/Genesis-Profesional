@@ -123,14 +123,33 @@ export const normalizarUrlFoto = (rawUrl) => {
   return sanitizarUrlSegura(url, { normalizarStorage: true })
 }
 
+export const dispararEnlaceSeguro = ({ href, download = null, target = null }) => {
+  if (typeof document === 'undefined' || document.body === null || document.body === undefined) {
+    return false
+  }
+  const link = document.createElement('a')
+  link.href = href
+  if (typeof download === 'string') {
+    link.setAttribute('download', download)
+  }
+  if (target !== null && target !== '') {
+    link.target = target
+  }
+  link.rel = 'noopener noreferrer'
+  link.style.display = 'none'
+  const insertado = document.body.appendChild(link)
+  insertado.click()
+  insertado.remove()
+  return true
+}
+
 /**
- * Abre una URL validada en nueva pestaña aislando window.opener (noopener,noreferrer).
+ * Abre una URL validada en nueva pestaña aislando window.opener mediante <a target="_blank" rel="noopener noreferrer">.
  */
 export const abrirUrlSegura = (rawUrl, opciones = {}) => {
   const safeUrl = sanitizarUrlSegura(rawUrl, opciones)
-  if (!safeUrl) return false
-  window.open(safeUrl, '_blank', 'noopener,noreferrer')
-  return true
+  if (safeUrl === '') return false
+  return dispararEnlaceSeguro({ href: safeUrl, target: '_blank' })
 }
 
 /**
@@ -139,23 +158,17 @@ export const abrirUrlSegura = (rawUrl, opciones = {}) => {
  */
 export const descargarUrlSegura = (rawUrl, nombreArchivo = '', opciones = {}) => {
   const safeUrl = sanitizarUrlSegura(rawUrl, opciones)
-  if (!safeUrl) return false
+  if (safeUrl === '') return false
 
   const baseOrigin = getBaseOrigin()
   const parsed = new URL(safeUrl, baseOrigin)
 
   if (parsed.origin === baseOrigin) {
-    const link = document.createElement('a')
-    link.href = parsed.href
-    link.setAttribute('download', typeof nombreArchivo === 'string' ? nombreArchivo : '')
-    link.rel = 'noopener noreferrer'
-    link.style.display = 'none'
-    document.body.appendChild(link)
-    link.click()
-    link.remove()
-    return true
+    return dispararEnlaceSeguro({
+      href: parsed.href,
+      download: typeof nombreArchivo === 'string' ? nombreArchivo : ''
+    })
   }
 
-  window.open(parsed.href, '_blank', 'noopener,noreferrer')
-  return true
+  return dispararEnlaceSeguro({ href: parsed.href, target: '_blank' })
 }

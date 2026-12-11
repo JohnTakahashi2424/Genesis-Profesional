@@ -210,3 +210,105 @@ test('al entrar a Estudiantes asignados pide fotos de filas visibles sin abrir e
   assert.equal(resPagina2.inmediatas, 1)
   assert.ok(solicitadas.includes('/api/supervision/estudiantes/4/foto?v=v4'))
 })
+
+test('procesarCola respeta maxConcurrent = 0, 1 y 3 sin bucle infinito', async () => {
+  // Caso maxConcurrent = 0: no inicia descargas ni entra en bucle
+  let llamadasCero = 0
+  const cacheCero = crearCacheFotosSupervision({
+    maxConcurrent: 0,
+    getToken: () => 'jwt-demo',
+    createObjectURL: () => 'blob://cero',
+    revokeObjectURL: () => {},
+    httpClient: {
+      get: async () => {
+        llamadasCero++
+        return { data: {} }
+      }
+    }
+  })
+  cacheCero.solicitar('/api/supervision/estudiantes/1/foto?v=c0')
+  await new Promise((r) => setTimeout(r, 0))
+  assert.equal(llamadasCero, 0)
+  assert.equal(cacheCero.tamano(), 0)
+  cacheCero.limpiarTodo()
+
+  // Caso maxConcurrent = 1: ejecuta estrictamente en serie (máx 1 simultánea)
+  const medirConLimite = async (limite, totalUrls) => {
+    let activas = 0
+    let maxActivas = 0
+    let totalLlamadas = 0
+    const resolver = []
+
+    const cache = crearCacheFotosSupervision({
+      maxConcurrent: limite,
+      getToken: () => 'jwt-demo',
+      createObjectURL: () => `blob://l-${limite}-${totalLlamadas}`,
+      revokeObjectURL: () => {},
+      httpClient: {
+        get: () => {
+          totalLlamadas++
+          activas++
+          if (activas > maxActivas) maxActivas = activas
+          return new Promise((resolve) => {
+            resolver.push(() => {
+              activas--
+              resolve({ data: { ok: true } })
+            })
+          })
+        }
+      }
+    })
+
+    const promesas = Array.from({ length: totalUrls }, (_, i) =>
+      cache.solicitar(`/api/supervision/estudiantes/${i + 1}/foto?v=m${limite}`)
+    )
+
+    assert.equal(totalLlamadas, Math.min(limite, totalUrls))
+    assert.equal(maxActivas, Math.min(limite, totalUrls))
+
+    while (resolver.length > 0) {
+      resolver.shift()()
+      await new Promise((r) => setTimeout(r, 0))
+    }
+
+    await Promise.all(promesas)
+    assert.equal(totalLlamadas, totalUrls)
+    assert.equal(maxActivas, Math.min(limite, totalUrls))
+    cache.limpiarTodo()
+  }
+
+  await medirConLimite(1, 4)
+  await medirConLimite(3, 5)
+})
+
+test('aplicarLimiteLru conserva el orden LRU al reutilizar entradas y revoca blobs excedentes', async () => {
+  const revocadas = []
+  let seq = 0
+
+  const cache = crearCacheFotosSupervision({
+    maxConcurrent: 3,
+    maxEntries: 2,
+    getToken: () => 'jwt-demo',
+    createObjectURL: () => `blob://lru-${++seq}`,
+    revokeObjectURL: (u) => revocadas.push(u),
+    httpClient: {
+      get: async (url) => ({ data: { url } })
+    }
+  })
+
+  const u1 = '/api/supervision/estudiantes/21/foto?v=1'
+  const u2 = '/api/supervision/estudiantes/22/foto?v=1'
+  const u3 = '/api/supervision/estudiantes/23/foto?v=1'
+
+  const b1 = await cache.solicitar(u1)
+  const b2 = await cache.solicitar(u2)
+  // Acceder de nuevo a u1 la vuelve más reciente, dejando u2 como la más antigua
+  assert.equal(await cache.solicitar(u1), b1)
+
+  const b3 = await cache.solicitar(u3)
+  assert.equal(cache.tamano(), 2)
+  assert.deepEqual(revocadas, [b2])
+  assert.equal(await cache.solicitar(u1), b1)
+  assert.equal(await cache.solicitar(u3), b3)
+  cache.limpiarTodo()
+})

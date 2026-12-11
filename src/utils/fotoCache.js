@@ -54,15 +54,17 @@ export const crearCacheFotosSupervision = ({
   }
 
   const aplicarLimiteLru = () => {
-    while (cache.size > maxEntries) {
-      const claveMasAntigua = cache.keys().next().value
-      if (!claveMasAntigua) break
-      const entrada = cache.get(claveMasAntigua)
-      revocarEntrada(claveMasAntigua)
-      if (entrada?.pasanteId && ultimaUrlPorPasante.get(entrada.pasanteId) === claveMasAntigua) {
+    const exceso = cache.size - maxEntries
+    if (exceso <= 0) return
+
+    const clavesEvictar = Array.from(cache.keys()).slice(0, exceso)
+    clavesEvictar.forEach((clave) => {
+      const entrada = cache.get(clave)
+      revocarEntrada(clave)
+      if (entrada?.pasanteId && ultimaUrlPorPasante.get(entrada.pasanteId) === clave) {
         ultimaUrlPorPasante.delete(entrada.pasanteId)
       }
-    }
+    })
   }
 
   /**
@@ -125,8 +127,9 @@ export const crearCacheFotosSupervision = ({
   }
 
   const procesarCola = () => {
-    while (descargasActivas < maxConcurrent && cola.length > 0) {
-      const tarea = cola.shift()
+    const cupos = Math.max(0, maxConcurrent - descargasActivas)
+    const lote = cola.splice(0, cupos)
+    lote.forEach((tarea) => {
       descargasActivas++
 
       ejecutarDescarga(tarea.url)
@@ -141,7 +144,7 @@ export const crearCacheFotosSupervision = ({
           enVuelo.delete(tarea.url)
           procesarCola()
         })
-    }
+    })
   }
 
   const solicitar = (url) => {

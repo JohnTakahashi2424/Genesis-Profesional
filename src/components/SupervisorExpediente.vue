@@ -5,7 +5,7 @@ import { authStorage } from '../utils/storage'
 import { logger } from '../utils/logger'
 import { cacheFotosSupervision } from '../utils/fotoCache'
 import { construirConfigPolling, crearControladorPolling, extraerEtagCabecera } from '../utils/pollingEnVivo'
-import { sanitizarUrlSegura } from '../utils/url'
+import { sanitizarUrlSegura, dispararEnlaceSeguro } from '../utils/url'
 import {
   acortarUrlPortafolio,
   formatearFechaExpediente,
@@ -201,6 +201,11 @@ const tarjetasPortafolio = computed(() => {
 
   return [...principales, ...extras]
 })
+
+const abrirEnlace = (href) => {
+  if (typeof href !== 'string' || href === '') return
+  dispararEnlaceSeguro({ href, target: '_blank' })
+}
 
 const esEstadoAprobado = (estado) => {
   const s = String(estado || '').trim().toLowerCase()
@@ -494,12 +499,12 @@ onUnmounted(() => {
 
               <div class="space-y-2.5">
                 <template v-for="item in tarjetasPortafolio" :key="item.clave">
-                  <a
+                  <button
                     v-if="item.href"
-                    :href="item.href"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="flex items-center justify-between gap-3 bg-white border border-gray-200 hover:border-[#000B58]/50 rounded-lg px-3.5 py-2.5 text-xs transition-colors group"
+                    type="button"
+                    @click="abrirEnlace(item.href)"
+                    :aria-label="`Abrir ${item.etiqueta}: ${item.texto}`"
+                    class="w-full text-left flex items-center justify-between gap-3 bg-white border border-gray-200 hover:border-[#000B58]/50 rounded-lg px-3.5 py-2.5 text-xs transition-colors group cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#000B58]/40"
                   >
                     <span class="font-medium text-gray-900 shrink-0">{{ item.etiqueta }}</span>
                     <span class="flex items-center gap-2 min-w-0">
@@ -510,7 +515,7 @@ onUnmounted(() => {
                         :style="estiloIconoMascara(iconoAbrirEnlace)"
                       />
                     </span>
-                  </a>
+                  </button>
                   <div
                     v-else
                     class="flex items-center justify-between gap-3 bg-white/80 border border-gray-200 rounded-lg px-3.5 py-2.5 text-xs"
