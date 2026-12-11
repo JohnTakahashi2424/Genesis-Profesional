@@ -4,28 +4,25 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 
 class CodigoRecuperacion extends Model
 {
-    /**
-     * Tabla asociada en la base de datos PostgreSQL.
-     */
+    public const MAX_INTENTOS = 5;
+    public const SEGUNDOS_VIGENCIA = 90;
+
     protected $table = 'codigos_recuperacion';
 
-    /**
-     * Atributos asignables en masa.
-     */
     protected $fillable = [
         'correo',
+        'proposito',
         'codigo',
         'intentos',
         'utilizado',
         'expira_en',
     ];
 
-    /**
-     * Casts de tipos de datos.
-     */
     protected function casts(): array
     {
         return [
@@ -40,31 +37,114 @@ class CodigoRecuperacion extends Model
      */
     public function esValido(): bool
     {
-        return !$this->utilizado 
-            && $this->expira_en->isFuture() 
-            && $this->intentos < 5;
+        return !$this->utilizado
+            && $this->expira_en !== null
+            && $this->expira_en->isFuture()
+            && $this->intentos < self::MAX_INTENTOS;
     }
 
     /**
-     * Generar un código único de 6 dígitos para un correo, invalidando los anteriores.
+     * Generar un código único de 6 dígitos para un correo y propósito,
+     * guardando únicamente su hash en BD y devolviendo el registro junto al código plano.
+     *
+     * @return array{registro: self, codigo_plano: string}
      */
-    public static function generarParaCorreo(string $correo): self
+    public static function generarParaCorreo(string $correo, string $proposito = 'recuperacion'): array
     {
-        // 1. Invalidar códigos activos anteriores para evitar colisiones
-        self::where('correo', $correo)
+        $correoNorm = strtolower(trim($correo));
+
+        return DB::transaction(function () use ($correoNorm, $proposito) {
+            self::where('correo', $correoNorm)
+                ->where('proposito', $proposito)
+                ->where('utilizado', false)
+                ->update(['utilizado' => true]);
+
+            $codigoPlano = sprintf('%06d', random_int(100000, 999999));
+
+            $registro = self::create([
+                'correo' => $correoNorm,
+                'proposito' => $proposito,
+                'codigo' => Hash::make($codigoPlano),
+                'intentos' => 0,
+                'utilizado' => false,
+                'expira_en' => Carbon::now()->addSeconds(self::SEGUNDOS_VIGENCIA),
+            ]);
+
+            return [
+                'registro' => $registro,
+                'codigo_plano' => $codigoPlano,
+            ];
+        });
+    }
+
+    /**
+     * Evalúa un código en su propia transacción con bloqueo pesimista para garantizar
+     * que todo intento fallido quede persistido aunque el controlador responda 422.
+     *
+     * @return array{valido: bool, motivo: string, registro?: self}
+     */
+    public static function verificarCodigoAtomico(string $correo, string $codigoIngresado, string $proposito = 'recuperacion'): array
+    {
+        $correoNorm = strtolower(trim($correo));
+        $codigoLimpio = trim($codigoIngresado);
+
+        return DB::transaction(function () use ($correoNorm, $codigoLimpio, $proposito) {
+            $registro = self::where('correo', $correoNorm)
+                ->where('proposito', $proposito)
+                ->where('utilizado', false)
+                ->latest('id')
+                ->lockForUpdate()
+                ->first();
+
+            if ($registro === null) {
+                return ['valido' => false, 'motivo' => 'inexistente'];
+            }
+
+            if (!$registro->esValido()) {
+                $registro->utilizado = true;
+                $registro->save();
+
+                return ['valido' => false, 'motivo' => 'expirado'];
+            }
+
+            if (!Hash::check($codigoLimpio, (string) $registro->codigo)) {
+                $registro->intentos = (int) $registro->intentos + 1;
+                if ($registro->intentos >= self::MAX_INTENTOS) {
+                    $registro->utilizado = true;
+                }
+                $registro->save();
+
+                return [
+                    'valido' => false,
+                    'motivo' => $registro->intentos >= self::MAX_INTENTOS ? 'agotado' : 'incorrecto',
+                ];
+            }
+
+            return [
+                'valido' => true,
+                'motivo' => 'ok',
+                'registro' => $registro,
+            ];
+        });
+    }
+
+    /**
+     * Consume el registro dentro de una transacción abierta (p. ej. creación de usuario o cambio de contraseña).
+     */
+    public static function consumirBloqueado(int $registroId, string $correo, string $proposito): bool
+    {
+        $registro = self::whereKey($registroId)
+            ->where('correo', strtolower(trim($correo)))
+            ->where('proposito', $proposito)
             ->where('utilizado', false)
-            ->update(['utilizado' => true]);
+            ->lockForUpdate()
+            ->first();
 
-        // 2. Generar código numérico criptográficamente seguro de 6 dígitos
-        $codigo = sprintf('%06d', random_int(100000, 999999));
+        if ($registro === null || !$registro->esValido()) {
+            return false;
+        }
 
-        // 3. Crear registro con 1 minuto y 30 segundos de vigencia (90 segundos)
-        return self::create([
-            'correo' => $correo,
-            'codigo' => $codigo,
-            'intentos' => 0,
-            'utilizado' => false,
-            'expira_en' => Carbon::now()->addSeconds(90),
-        ]);
+        $registro->utilizado = true;
+        return $registro->save();
     }
 }

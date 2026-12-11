@@ -27,6 +27,7 @@ class RestablecerContrasenaRequest extends FormRequest
                 'string',
                 'email',
                 'max:100',
+                'regex:/^[a-zA-Z0-9._%+-]+@ugb\.edu\.sv$/i',
             ],
             'codigo' => [
                 'required',
@@ -64,6 +65,7 @@ class RestablecerContrasenaRequest extends FormRequest
         return [
             'correo.required' => 'El correo institucional es obligatorio.',
             'correo.email' => 'El formato del correo es inválido.',
+            'correo.regex' => 'El correo debe pertenecer al dominio institucional (@ugb.edu.sv).',
             'codigo.required' => 'El código de verificación es obligatorio.',
             'codigo.size' => 'El código debe tener 6 dígitos.',
             'contrasena.required' => 'La nueva contraseña es obligatoria.',

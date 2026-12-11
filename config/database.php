@@ -97,6 +97,9 @@ return [
             'prefix_indexes' => true,
             'search_path' => 'public',
             'sslmode' => env('DB_SSLMODE', 'prefer'),
+            'server_options' => [
+                'statement_timeout' => (string) env('DB_STATEMENT_TIMEOUT_MS', '10000'),
+            ],
         ],
 
         'sqlsrv' => [

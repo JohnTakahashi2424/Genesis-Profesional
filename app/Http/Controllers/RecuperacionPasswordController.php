@@ -3,12 +3,14 @@
 namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use App\Http\Requests\EnviarCodigoRequest;
 use App\Http\Requests\VerificarCodigoRequest;
 use App\Http\Requests\RestablecerContrasenaRequest;
 use App\Models\User;
 use App\Models\CodigoRecuperacion;
 use App\Services\BrevoMailService;
+use App\Services\JwtService;
 
 class RecuperacionPasswordController extends Controller
 {
@@ -19,11 +21,21 @@ class RecuperacionPasswordController extends Controller
     public function verificarCorreoRecuperacion(Request $request)
     {
         $request->validate([
-            'correo' => 'required|email|max:100'
+            'correo' => [
+                'required',
+                'string',
+                'email',
+                'max:100',
+                'regex:/^[a-zA-Z0-9._%+-]+@ugb\.edu\.sv$/i',
+            ],
+        ], [
+            'correo.required' => 'El correo institucional es obligatorio.',
+            'correo.email' => 'El formato del correo institucional es inválido.',
+            'correo.regex' => 'El correo debe pertenecer al dominio institucional (@ugb.edu.sv).',
         ]);
 
         $correo = strtolower(trim($request->correo));
-        $user = User::where('correo_institucional', $correo)->first();
+        $user = User::whereRaw('LOWER(TRIM(correo_institucional)) = ?', [$correo])->first();
 
         if ($user === null) {
             return response()->json([
@@ -48,8 +60,8 @@ class RecuperacionPasswordController extends Controller
     {
         $correo = strtolower(trim($request->correo));
 
-        // 1. Buscar que el usuario exista en la tabla users
-        $user = User::where('correo_institucional', $correo)->first();
+        // 1. Buscar que el usuario exista en la tabla users (sin distinguir mayúsculas ni espacios)
+        $user = User::whereRaw('LOWER(TRIM(correo_institucional)) = ?', [$correo])->first();
         if ($user === null) {
             return response()->json([
                 'status' => 'error',
@@ -57,11 +69,11 @@ class RecuperacionPasswordController extends Controller
             ], 404);
         }
 
-        // 2. Generar código de 6 dígitos con 1 minuto y 30 segundos de vigencia (90 segundos)
-        $registroCodigo = CodigoRecuperacion::generarParaCorreo($correo);
+        // 2. Generar código de 6 dígitos hasheado con 1 minuto y 30 segundos de vigencia (90 segundos)
+        $generado = CodigoRecuperacion::generarParaCorreo($correo, 'recuperacion');
 
-        // 3. Enviar correo mediante SMTP
-        $envio = BrevoMailService::enviarCodigoRecuperacion($correo, $user->nombres, $registroCodigo->codigo);
+        // 3. Enviar correo (en local va al log, en otros entornos vía Brevo/SMTP)
+        $envio = BrevoMailService::enviarCodigoRecuperacion($correo, $user->nombres, $generado['codigo_plano']);
 
         // 4. Enmascarar el correo según maqueta de interfaz (ej. us***********)
         $partes = explode('@', $correo);
@@ -73,7 +85,7 @@ class RecuperacionPasswordController extends Controller
             'status' => 'success',
             'mensaje' => 'Se ha enviado un código de verificación a tu correo electrónico.',
             'correo_enmascarado' => $enmascarado,
-            'tiempo_expiracion_segundos' => 90
+            'tiempo_expiracion_segundos' => CodigoRecuperacion::SEGUNDOS_VIGENCIA,
         ];
 
         if (!$envio['exito']) {
@@ -95,28 +107,17 @@ class RecuperacionPasswordController extends Controller
         $correo = strtolower(trim($request->correo));
         $codigoIngresado = trim($request->codigo);
 
-        // Buscar el código más reciente generado para este correo
-        $registro = CodigoRecuperacion::where('correo', $correo)
-            ->where('utilizado', false)
-            ->latest()
-            ->first();
+        $evaluacion = CodigoRecuperacion::verificarCodigoAtomico($correo, $codigoIngresado, 'recuperacion');
 
-        if ($registro === null || !$registro->esValido()) {
-            return response()->json([
-                'status' => 'error',
-                'valido' => false,
-                'mensaje' => 'El código de verificación ha expirado o no es válido. Solicita un nuevo código.'
-            ], 422);
-        }
-
-        // Validar coincidencia de código
-        if ($registro->codigo !== $codigoIngresado) {
-            $registro->increment('intentos');
+        if (!$evaluacion['valido']) {
+            $mensaje = $evaluacion['motivo'] === 'incorrecto'
+                ? 'Código de verificación incorrecto. Inténtalo de nuevo.'
+                : 'El código de verificación ha expirado, superó el límite de intentos o no es válido. Solicita un nuevo código.';
 
             return response()->json([
                 'status' => 'error',
                 'valido' => false,
-                'mensaje' => 'Código de verificación incorrecto. Inténtalo de nuevo.'
+                'mensaje' => $mensaje,
             ], 422);
         }
 
@@ -137,22 +138,22 @@ class RecuperacionPasswordController extends Controller
         $codigo = trim($request->codigo);
         $nuevaContrasena = $request->contrasena;
 
-        // 1. Verificar validez del código
-        $registro = CodigoRecuperacion::where('correo', $correo)
-            ->where('codigo', $codigo)
-            ->where('utilizado', false)
-            ->latest()
-            ->first();
+        // 1. Verificar validez del código (registra fallo de forma atómica si no coincide)
+        $evaluacion = CodigoRecuperacion::verificarCodigoAtomico($correo, $codigo, 'recuperacion');
 
-        if ($registro === null || !$registro->esValido()) {
+        if (!$evaluacion['valido']) {
+            $mensaje = $evaluacion['motivo'] === 'incorrecto'
+                ? 'Código de verificación incorrecto. Inténtalo de nuevo.'
+                : 'El código de verificación ha expirado, superó el límite de intentos o ya fue utilizado.';
+
             return response()->json([
                 'status' => 'error',
-                'mensaje' => 'El código de verificación ha expirado o ya fue utilizado.'
+                'mensaje' => $mensaje,
             ], 422);
         }
 
-        // 2. Buscar usuario
-        $user = User::where('correo_institucional', $correo)->first();
+        // 2. Buscar usuario (sin distinguir mayúsculas ni espacios)
+        $user = User::whereRaw('LOWER(TRIM(correo_institucional)) = ?', [$correo])->first();
         if ($user === null) {
             return response()->json([
                 'status' => 'error',
@@ -160,16 +161,33 @@ class RecuperacionPasswordController extends Controller
             ], 404);
         }
 
-        // 3. Actualizar contraseña (se aplica hash automático del modelo User)
-        $user->password = $nuevaContrasena;
-        $user->save();
+        // 3. Consumir el código, actualizar contraseña y registrar password_cambiada_at en una transacción
+        $consumido = DB::transaction(function () use ($evaluacion, $correo, $user, $nuevaContrasena) {
+            $ok = CodigoRecuperacion::consumirBloqueado($evaluacion['registro']->id, $correo, 'recuperacion');
+            if (!$ok) {
+                return false;
+            }
 
-        // 4. Invalidar el código utilizado
-        $registro->update(['utilizado' => true]);
+            $user->password = $nuevaContrasena;
+            $user->password_cambiada_at = now();
+            $user->save();
+
+            return true;
+        });
+
+        if (!$consumido) {
+            return response()->json([
+                'status' => 'error',
+                'mensaje' => 'El código de verificación ha expirado o ya fue utilizado.'
+            ], 422);
+        }
+
+        $tokenNuevo = JwtService::generarToken($user->fresh());
 
         return response()->json([
             'status' => 'success',
-            'mensaje' => 'Tu contraseña ha sido restablecida exitosamente. Ahora puedes iniciar sesión con tu nueva contraseña.'
+            'mensaje' => 'Tu contraseña ha sido restablecida exitosamente. Ahora puedes iniciar sesión con tu nueva contraseña.',
+            'token' => $tokenNuevo,
         ], 200);
     }
 }

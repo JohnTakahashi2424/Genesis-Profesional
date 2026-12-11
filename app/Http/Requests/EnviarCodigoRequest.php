@@ -27,6 +27,7 @@ class EnviarCodigoRequest extends FormRequest
                 'string',
                 'email',
                 'max:100',
+                'regex:/^[a-zA-Z0-9._%+-]+@ugb\.edu\.sv$/i',
             ],
         ];
     }
@@ -41,6 +42,7 @@ class EnviarCodigoRequest extends FormRequest
             'correo.string' => 'El correo debe ser una cadena de texto.',
             'correo.email' => 'El correo institucional debe tener un formato válido (ejemplo: usss000000@ugb.edu.sv).',
             'correo.max' => 'El correo institucional no puede exceder los 100 caracteres.',
+            'correo.regex' => 'El correo debe pertenecer al dominio institucional (@ugb.edu.sv).',
         ];
     }
 

@@ -37,7 +37,7 @@ class PasantiaController extends Controller
             $user = User::whereRaw('LOWER(correo_institucional) = ?', [$c])->first();
 
             if ($user === null) {
-                if (!$this->esUsuarioPrivilegiado($request)) {
+                if (!$this->esAdminOVicedecano($request)) {
                     return $this->respuestaNoAutorizado('No tienes permiso para consultar el estado de otro usuario.');
                 }
 
@@ -55,7 +55,7 @@ class PasantiaController extends Controller
         }
 
         // Si un usuario sin privilegios envió su propio user_id junto con un correo ajeno, bloquear también
-        if ($correo !== null && trim((string) $correo) !== '' && !$this->esUsuarioPrivilegiado($request)) {
+        if ($correo !== null && trim((string) $correo) !== '' && !$this->esAdminOVicedecano($request)) {
             $c = strtolower(trim((string) $correo));
             $user = $user ?? User::find($targetUserId);
             if ($user !== null) {

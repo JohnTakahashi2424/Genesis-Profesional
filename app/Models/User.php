@@ -46,6 +46,8 @@ class User extends Authenticatable
     {
         return [
             'password' => 'hashed',
+            'email_verificado_at' => 'datetime',
+            'password_cambiada_at' => 'datetime',
         ];
     }
 
@@ -63,6 +65,14 @@ class User extends Authenticatable
     public function pasante()
     {
         return $this->hasOne(Pasante::class, 'user_id', 'id');
+    }
+
+    /**
+     * Foto de perfil almacenada en PostgreSQL (tabla separada fotos_perfil).
+     */
+    public function fotoPerfil()
+    {
+        return $this->hasOne(FotoPerfil::class, 'user_id', 'id');
     }
 
     /**
@@ -95,5 +105,21 @@ class User extends Authenticatable
     public function portafolios()
     {
         return $this->hasMany(Portafolio::class, 'usuario_id', 'id');
+    }
+
+    /**
+     * Currículum vitae asociado al usuario.
+     */
+    public function curriculumVitae()
+    {
+        return $this->hasOne(CurriculumVitae::class, 'usuario_id', 'id');
+    }
+
+    /**
+     * Relación con el registro de personal administrativo del usuario.
+     */
+    public function personalAdministrativo()
+    {
+        return $this->hasOne(PersonalAdministrativo::class, 'user_id', 'id');
     }
 }

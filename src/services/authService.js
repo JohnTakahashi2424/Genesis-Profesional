@@ -1,4 +1,5 @@
 import { authStorage } from '../utils/storage'
+import { manejarErrorRespuestaHttp } from '../utils/authSession'
 import axios from 'axios'
 
 const apiClient = axios.create({
@@ -18,18 +19,9 @@ const setBearerToken = config => {
   return config
 }
 
-// Función para capturar respuestas 401 Unauthorized (Token expirado o destruido)
+// Función para capturar 401 o 403 específico de cuenta inactiva (sin cerrar sesión por otros 403)
 const handleResponseError = error => {
-  if (error.response && error.response.status === 401) {
-    const url = error.config?.url || ''
-    const esEndpointAuth = url.includes('/auth/login') || url.includes('/auth/verificar-codigo')
-    if (!esEndpointAuth) {
-      authStorage.clear()
-      if (window.location.pathname !== '/' && window.location.pathname !== '') {
-        window.location.href = '/'
-      }
-    }
-  }
+  manejarErrorRespuestaHttp(error, { storage: authStorage })
   return Promise.reject(error)
 }
 
@@ -63,7 +55,7 @@ export const authService = {
   },
 
   /**
-   * Registrar nuevo usuario (Estudiante / Pasante)
+   * Registrar nuevo usuario (Estudiante / Personal administrativo)
    * @param {Object} datos - { nombres, apellidos, correo, contrasena }
    * @returns {Promise<Object>} { mensaje, usuario }
    */

@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Mail\CodigoRecuperacionMail;
 use App\Models\CodigoRecuperacion;
+use App\Models\Estudiante;
 use App\Models\Notificacion;
 use App\Models\User;
 use Illuminate\Http\UploadedFile;
@@ -28,6 +29,15 @@ class SmokeCriticalFlowsTest extends TestCase
     public function test_flujos_criticos_end_to_end_simulados(): void
     {
         $correo = 'smoke.tester' . uniqid() . '@ugb.edu.sv';
+        Estudiante::create([
+            'codigo_estudiante' => explode('@', $correo)[0],
+            'nombres' => 'Smoke',
+            'apellidos' => 'Tester',
+            'correo_principal' => $correo,
+            'correo_secundario' => $correo,
+            'es_estudiante_activo' => true,
+            'carrera' => 'Sistemas',
+        ]);
         $user = User::create([
             'nombres' => 'Smoke',
             'apellidos' => 'Tester',
@@ -65,14 +75,24 @@ class SmokeCriticalFlowsTest extends TestCase
         $registroCodigo = CodigoRecuperacion::where('correo', $correo)->latest()->first();
         $this->assertNotNull($registroCodigo);
 
+        // El código en BD debe almacenarse con hash, nunca en texto plano
+        $this->assertNotEquals(6, strlen($registroCodigo->codigo));
+
+        $codigoPlano = null;
+        Mail::assertSent(CodigoRecuperacionMail::class, function (CodigoRecuperacionMail $mail) use (&$codigoPlano) {
+            $codigoPlano = $mail->codigo;
+            return true;
+        });
+        $this->assertMatchesRegularExpression('/^[0-9]{6}$/', (string) $codigoPlano);
+
         $this->postJson('/api/auth/verificar-codigo', [
             'correo' => $correo,
-            'codigo' => $registroCodigo->codigo,
+            'codigo' => $codigoPlano,
         ])->assertStatus(200)->assertJsonPath('valido', true);
 
         $this->postJson('/api/auth/recuperar', [
             'correo' => $correo,
-            'codigo' => $registroCodigo->codigo,
+            'codigo' => $codigoPlano,
             'contrasena' => 'NuevaClave456*',
             'contrasena_confirmation' => 'NuevaClave456*',
         ])->assertStatus(200)->assertJsonPath('status', 'success');

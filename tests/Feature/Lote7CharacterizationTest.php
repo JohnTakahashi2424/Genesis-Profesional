@@ -3,9 +3,12 @@
 namespace Tests\Feature;
 
 use App\Http\Controllers\AuthController;
+use App\Models\AsignacionSupervision;
+use App\Models\CodigoRecuperacion;
 use App\Models\Estudiante;
 use App\Models\HistorialProgreso;
 use App\Models\Notificacion;
+use App\Models\Pasante;
 use App\Models\Reporte;
 use App\Models\User;
 use App\Services\JwtService;
@@ -27,10 +30,20 @@ class Lote7CharacterizationTest extends TestCase
         Storage::fake('public');
         $this->artisan('migrate');
 
+        $correoEstudiante = 'laura.gomez' . uniqid() . '@ugb.edu.sv';
+        Estudiante::create([
+            'codigo_estudiante' => explode('@', $correoEstudiante)[0],
+            'nombres' => 'Laura',
+            'apellidos' => 'Gomez',
+            'correo_principal' => $correoEstudiante,
+            'correo_secundario' => $correoEstudiante,
+            'es_estudiante_activo' => true,
+        ]);
+
         $this->estudiante = User::create([
             'nombres' => 'Laura',
             'apellidos' => 'Gomez',
-            'correo_institucional' => 'laura.gomez' . uniqid() . '@ugb.edu.sv',
+            'correo_institucional' => $correoEstudiante,
             'password' => bcrypt('Secret123*'),
             'rol' => 'estudiante',
             'estado' => 'activo',
@@ -228,10 +241,13 @@ class Lote7CharacterizationTest extends TestCase
             'es_estudiante_activo' => true,
         ]);
 
+        $gen = CodigoRecuperacion::generarParaCorreo($correo, 'registro');
+
         $res = $this->postJson('/api/auth/registro', [
             'nombres' => 'Marta',
             'apellidos' => 'Pineda',
             'correo' => $correo,
+            'codigo' => $gen['codigo_plano'],
             'contrasena' => 'ClaveSegura123*',
         ]);
 
@@ -424,6 +440,23 @@ class Lote7CharacterizationTest extends TestCase
             'rol' => 'supervisor',
             'estado' => 'activo',
         ]);
+        \App\Models\PersonalAdministrativo::create([
+            'user_id' => $supervisor->id,
+            'nombres' => 'Jenny',
+            'apellidos' => 'Flores',
+            'correo_institucional' => $supervisor->correo_institucional,
+            'cargo' => 'supervisor',
+            'rol' => 'supervisor',
+            'estado' => 'activo',
+        ]);
+        $pasante = Pasante::updateOrCreate(
+            ['user_id' => $this->estudiante->id],
+            ['supervisor_id' => $supervisor->id, 'area' => 'Sistemas', 'tipo_pasantia' => 'interna', 'estado' => 'en_proceso']
+        );
+        AsignacionSupervision::updateOrCreate(
+            ['pasante_id' => $pasante->id, 'estado' => 'activa'],
+            ['supervisor_id' => $supervisor->id, 'fecha_asignacion' => now()]
+        );
         $supHeaders = ['Authorization' => 'Bearer ' . JwtService::generarToken($supervisor)];
 
         $this->withHeaders($supHeaders)->patchJson("/api/reportes/{$reporteId}/estado", [
@@ -521,6 +554,23 @@ class Lote7CharacterizationTest extends TestCase
             'rol' => 'supervisor',
             'estado' => 'activo',
         ]);
+        \App\Models\PersonalAdministrativo::create([
+            'user_id' => $supervisor->id,
+            'nombres' => 'Carlos',
+            'apellidos' => 'Supervisor',
+            'correo_institucional' => $supervisor->correo_institucional,
+            'cargo' => 'supervisor',
+            'rol' => 'supervisor',
+            'estado' => 'activo',
+        ]);
+        $pasante = Pasante::updateOrCreate(
+            ['user_id' => $this->estudiante->id],
+            ['supervisor_id' => $supervisor->id, 'area' => 'Sistemas', 'tipo_pasantia' => 'interna', 'estado' => 'en_proceso']
+        );
+        AsignacionSupervision::updateOrCreate(
+            ['pasante_id' => $pasante->id, 'estado' => 'activa'],
+            ['supervisor_id' => $supervisor->id, 'fecha_asignacion' => now()]
+        );
         $supHeaders = ['Authorization' => 'Bearer ' . JwtService::generarToken($supervisor)];
 
         $this->withHeaders($supHeaders)->patchJson("/api/informes-finales/{$informeId}/estado", [

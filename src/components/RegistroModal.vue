@@ -289,9 +289,10 @@ const continuarAPaso2 = async () => {
 
   if (!validarPaso1Secuencial()) return
 
+  const correoLimpio = form.value.correo.trim().toLowerCase()
   loading.value = true
   try {
-    const res = await authService.verificarCorreo(form.value.correo.trim().toLowerCase())
+    const res = await authService.verificarCorreo(correoLimpio)
     if (res && res.disponible) {
       errores.value.correo = ''
       estadoFlujo.value = 2
@@ -397,7 +398,7 @@ const cerrarYIrALogin = () => {
       v-else-if="estadoFlujo === 'exitoso'"
       tipo="exitoso"
       titulo="Creación de cuenta exitosa"
-      subtitulo="Los datos se han validado correctamentre."
+      subtitulo="Los datos se han validado correctamente."
       boton-texto="Aceptar"
       @close="cerrarYIrALogin"
       @confirm="cerrarYIrALogin"

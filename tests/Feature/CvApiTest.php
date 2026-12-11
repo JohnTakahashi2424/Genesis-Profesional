@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use Tests\TestCase;
+use App\Models\Estudiante;
 use App\Models\User;
 use App\Services\JwtService;
 use Illuminate\Support\Facades\Storage;
@@ -40,6 +41,14 @@ class CvApiTest extends TestCase
             'password' => bcrypt('password123'),
             'rol' => 'estudiante',
             'estado' => 'activo'
+        ]);
+        Estudiante::create([
+            'codigo_estudiante' => 'testcv',
+            'nombres' => 'Test',
+            'apellidos' => 'User',
+            'correo_principal' => 'testcv@ugb.edu.sv',
+            'correo_secundario' => 'testcv@ugb.edu.sv',
+            'es_estudiante_activo' => true,
         ]);
 
         $token = JwtService::generarToken($user);
@@ -85,6 +94,14 @@ class CvApiTest extends TestCase
             'password' => bcrypt('password123'),
             'rol' => 'estudiante',
             'estado' => 'activo'
+        ]);
+        Estudiante::create([
+            'codigo_estudiante' => 'testcv2',
+            'nombres' => 'Test',
+            'apellidos' => 'User',
+            'correo_principal' => 'testcv2@ugb.edu.sv',
+            'correo_secundario' => 'testcv2@ugb.edu.sv',
+            'es_estudiante_activo' => true,
         ]);
 
         $token = JwtService::generarToken($user);
