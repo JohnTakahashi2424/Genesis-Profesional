@@ -1,6 +1,11 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { sanitizarUrlSegura, normalizarUrlFoto } from '../../src/utils/url.js'
+import {
+  sanitizarUrlSegura,
+  normalizarUrlFoto,
+  abrirUrlSegura,
+  descargarUrlSegura
+} from '../../src/utils/url.js'
 
 describe('sanitizarUrlSegura y normalizarUrlFoto (CWE-79)', () => {
   const payloadsPeligrosos = [
@@ -63,5 +68,72 @@ describe('sanitizarUrlSegura y normalizarUrlFoto (CWE-79)', () => {
     assert.equal(normalizarUrlFoto('storage/reportes/evidencias/foto1.png'), '/api/storage/reportes/evidencias/foto1.png')
     assert.equal(normalizarUrlFoto('/storage/reportes/evidencias/foto1.png'), '/api/storage/reportes/evidencias/foto1.png')
     assert.equal(normalizarUrlFoto('https://cdn.ejemplo.com/evidencia.webp'), 'https://cdn.ejemplo.com/evidencia.webp')
+  })
+
+  it('abrirUrlSegura y descargarUrlSegura usan enlaces aislados sin window.open y bloquean URLs inseguras', () => {
+    const winPrev = globalThis.window
+    const docPrev = globalThis.document
+    const eventos = []
+    let windowOpenLlamado = false
+
+    const crearEntornoMock = () => {
+      globalThis.window = {
+        location: { origin: 'https://app.ugb.edu.sv' },
+        open: () => { windowOpenLlamado = true }
+      }
+      globalThis.document = {
+        body: {
+          appendChild: (el) => {
+            eventos.push({ accion: 'append', el })
+            return el
+          }
+        },
+        createElement: (tag) => {
+          const attrs = {}
+          const el = {
+            tag,
+            style: {},
+            setAttribute: (k, v) => { attrs[k] = v },
+            getAttribute: (k) => attrs[k],
+            click: () => { eventos.push({ accion: 'click', el, attrs }) },
+            remove: () => { eventos.push({ accion: 'remove', el }) }
+          }
+          return el
+        }
+      }
+    }
+
+    crearEntornoMock()
+    try {
+      assert.equal(abrirUrlSegura('javascript:alert(1)'), false)
+      assert.equal(descargarUrlSegura('//evil.example/a.pdf'), false)
+      assert.equal(eventos.length, 0)
+
+      assert.equal(abrirUrlSegura('github.com/ugb', { defaultHttps: true }), true)
+      const clickExterno = eventos.find((e) => e.accion === 'click')
+      assert.equal(clickExterno.el.href, 'https://github.com/ugb')
+      assert.equal(clickExterno.el.target, '_blank')
+      assert.equal(clickExterno.el.rel, 'noopener noreferrer')
+
+      eventos.length = 0
+      assert.equal(descargarUrlSegura('/storage/cvs/cv.pdf', 'mi-cv.pdf', { normalizarStorage: true }), true)
+      const clickMismoOrigen = eventos.find((e) => e.accion === 'click')
+      assert.equal(clickMismoOrigen.el.href, 'https://app.ugb.edu.sv/api/storage/cvs/cv.pdf')
+      assert.equal(clickMismoOrigen.attrs.download, 'mi-cv.pdf')
+      assert.equal(clickMismoOrigen.el.rel, 'noopener noreferrer')
+      assert.equal(clickMismoOrigen.el.target, undefined)
+
+      eventos.length = 0
+      assert.equal(descargarUrlSegura('https://cdn.otro.org/archivo.pdf', 'a.pdf'), true)
+      const clickOtroOrigen = eventos.find((e) => e.accion === 'click')
+      assert.equal(clickOtroOrigen.el.href, 'https://cdn.otro.org/archivo.pdf')
+      assert.equal(clickOtroOrigen.el.target, '_blank')
+      assert.equal(clickOtroOrigen.el.rel, 'noopener noreferrer')
+
+      assert.equal(windowOpenLlamado, false)
+    } finally {
+      globalThis.window = winPrev
+      globalThis.document = docPrev
+    }
   })
 })

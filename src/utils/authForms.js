@@ -1,14 +1,19 @@
 const REGEX_EMAIL_BASICO = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/
-const DOMINIO_INSTITUCIONAL = '@ugb.edu.sv'
+const REGEX_CORREO_INSTITUCIONAL = /^[a-zA-Z0-9._%+-]+@ugb\.edu\.sv$/i
 
 export const esCorreoSintaxisValida = (correoLimpio) => {
   return correoLimpio.length <= 254 && REGEX_EMAIL_BASICO.test(correoLimpio)
 }
 
+export const esCorreoInstitucionalUgb = (correo) => {
+  const correoLimpio = String(correo || '').trim().toLowerCase()
+  return correoLimpio.length <= 254 && REGEX_CORREO_INSTITUCIONAL.test(correoLimpio)
+}
+
 const validarFormatoCorreoLogin = (correoLimpio) => {
   if (!correoLimpio) return 'Debe completar todos los campos para continuar'
   if (!esCorreoSintaxisValida(correoLimpio)) return 'El formato del correo institucional es inválido.'
-  if (!correoLimpio.endsWith(DOMINIO_INSTITUCIONAL)) {
+  if (!esCorreoInstitucionalUgb(correoLimpio)) {
     return 'El correo debe pertenecer al dominio institucional (@ugb.edu.sv)'
   }
   return ''
@@ -88,7 +93,7 @@ export const resolverErrorLogin = (err, formState = {}) => {
 export const diagnosticarCorreoRegistro = (correoLimpio) => {
   if (!correoLimpio) return 'Este campo es requerido'
   if (!esCorreoSintaxisValida(correoLimpio)) return 'Ingrese un correo electrónico válido'
-  if (!correoLimpio.endsWith(DOMINIO_INSTITUCIONAL)) {
+  if (!esCorreoInstitucionalUgb(correoLimpio)) {
     return 'El correo debe pertenecer al dominio institucional (@ugb.edu.sv)'
   }
   return ''
@@ -149,4 +154,57 @@ export const formatearTiempoSegundos = (totalSegundos) => {
   const minutos = Math.floor(totalSegundos / 60)
   const segundos = totalSegundos % 60
   return String(minutos) + ':' + String(segundos).padStart(2, '0')
+}
+
+export const obtenerPropsBotonLogin = (loading) => {
+  const activo = Boolean(loading)
+  return {
+    disabled: activo,
+    ariaBusy: activo ? 'true' : 'false',
+    mostrarSpinner: activo,
+    texto: activo ? 'Iniciando sesión...' : 'Iniciar sesión'
+  }
+}
+
+export const ejecutarEnvioLogin = async ({
+  formState,
+  estadoUi,
+  enviarLogin,
+  alExito
+}) => {
+  if (estadoUi.loading) {
+    return { omitido: true, valido: false }
+  }
+
+  estadoUi.errorCorreo = ''
+  estadoUi.errorContrasena = ''
+  estadoUi.errorGeneral = ''
+
+  const validacion = validarCamposLogin(formState.correo, formState.contrasena)
+  if (!validacion.valido) {
+    estadoUi.errorCorreo = validacion.errorCorreo
+    estadoUi.errorContrasena = validacion.errorContrasena
+    return { omitido: false, valido: false }
+  }
+
+  estadoUi.loading = true
+
+  try {
+    const res = await enviarLogin({
+      correo: validacion.correoLimpio,
+      contrasena: validacion.pass
+    })
+    if (alExito) {
+      alExito(res)
+    }
+    return { omitido: false, valido: true, exito: true, res }
+  } catch (err) {
+    const erroresMapeados = resolverErrorLogin(err, formState)
+    estadoUi.errorCorreo = erroresMapeados.errorCorreo
+    estadoUi.errorContrasena = erroresMapeados.errorContrasena
+    estadoUi.errorGeneral = erroresMapeados.errorGeneral
+    return { omitido: false, valido: true, exito: false }
+  } finally {
+    estadoUi.loading = false
+  }
 }

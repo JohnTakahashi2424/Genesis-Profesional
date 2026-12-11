@@ -5,10 +5,10 @@ namespace App\Http\Controllers;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use League\Flysystem\FilesystemException;
 use App\Models\CurriculumVitae;
+use App\Models\User;
 use App\Http\Requests\GuardarCvRequest;
 use App\Services\CvStorageService;
 
@@ -31,14 +31,8 @@ class CvController extends Controller
         $usuarioId = $authUserId;
         $cvId = $request->cv_id;
 
-        // Verificar que el usuario autenticado existe en la tabla 'usuarios' o 'users'
-        $usuario = null;
-        if (Schema::hasTable('users')) {
-            $usuario = DB::table('users')->where('id', $usuarioId)->first();
-        }
-        if ($usuario === null && Schema::hasTable('usuarios')) {
-            $usuario = DB::table('usuarios')->where('id', $usuarioId)->first();
-        }
+        // Verificar que el usuario autenticado existe en la tabla 'users'
+        $usuario = User::select(['id', 'nombres'])->find($usuarioId);
 
         if ($usuario === null) {
             return response()->json(['mensaje' => 'Usuario no encontrado en la base de datos.'], 404);
@@ -280,12 +274,7 @@ class CvController extends Controller
             return $this->respuestaNoAutorizado('No tienes permiso para eliminar el CV de otro usuario.');
         }
 
-        // Desvincular de postulaciones si la tabla existe
-        if (Schema::hasTable('postulaciones')) {
-            DB::table('postulaciones')->where('cv_id', $cvId)->update(['cv_id' => null]);
-        }
-
-        // Eliminar archivo fÃ­sico de forma segura (previene fallos en entornos con permisos especiales o OneDrive)
+        // Eliminar archivo físico de forma segura (previene fallos en entornos con permisos especiales o OneDrive)
         try {
             if ($cv->ruta_archivo) {
                 Storage::disk('public')->delete($cv->ruta_archivo);

@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Pasante extends Model
 {
@@ -16,6 +17,10 @@ class Pasante extends Model
         'user_id',
         'estudiante_id',
         'supervisor_id',
+        'empresa_id',
+        'area_id',
+        'area_otro',
+        'fecha_inicio_pasantia',
         'area',
         'tipo_pasantia',
         'estado',
@@ -29,7 +34,20 @@ class Pasante extends Model
 
     protected $casts = [
         'horas_aprobadas' => 'decimal:2',
+        'fecha_inicio_pasantia' => 'date',
     ];
+
+    protected static function booted(): void
+    {
+        static::saving(function (self $pasante): void {
+            if ($pasante->area_otro === null) {
+                return;
+            }
+
+            $limpia = trim((string) preg_replace('/\s+/', ' ', (string) $pasante->area_otro));
+            $pasante->area_otro = $limpia !== '' ? $limpia : null;
+        });
+    }
 
     /**
      * Relación con la cuenta de usuario principal (User).
@@ -56,6 +74,22 @@ class Pasante extends Model
     }
 
     /**
+     * Empresa donde el pasante realiza su pasantía.
+     */
+    public function empresa(): BelongsTo
+    {
+        return $this->belongsTo(Empresa::class, 'empresa_id', 'id');
+    }
+
+    /**
+     * Área de pasantía seleccionada del catálogo.
+     */
+    public function areaPasantia(): BelongsTo
+    {
+        return $this->belongsTo(AreaPasantia::class, 'area_id', 'id');
+    }
+
+    /**
      * Relación con los reportes creados por el pasante.
      */
     public function reportes(): HasMany
@@ -69,5 +103,31 @@ class Pasante extends Model
     public function informesFinales(): HasMany
     {
         return $this->hasMany(InformeFinal::class, 'pasante_id', 'id');
+    }
+
+    /**
+     * Currículum vitae asociado al usuario pasante.
+     */
+    public function curriculumVitae(): HasOne
+    {
+        return $this->hasOne(CurriculumVitae::class, 'usuario_id', 'user_id');
+    }
+
+    /**
+     * Historial de asignaciones de supervisión del pasante.
+     */
+    public function asignacionesSupervision(): HasMany
+    {
+        return $this->hasMany(AsignacionSupervision::class, 'pasante_id', 'id');
+    }
+
+    /**
+     * Asignación de supervisión actualmente activa.
+     */
+    public function asignacionActiva(): HasOne
+    {
+        return $this->hasOne(AsignacionSupervision::class, 'pasante_id', 'id')
+            ->where('estado', 'activa')
+            ->latest('id');
     }
 }

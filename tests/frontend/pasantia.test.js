@@ -1,12 +1,14 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
 import {
+  CATALOGO_FASES_PASANTIA,
+  obtenerBadgeEstadoFase,
   construirNombreCompletoUsuario,
   construirConfigContadorNotificaciones,
   construirConfigRespaldoNotificaciones,
   asegurarEstructuraFases,
-  calcularEstadoFasesEnVivo,
-  calcularEstadosDesdeRespuestas,
   extraerArrayRespuestaSettled,
   extraerFotoCvSettled
 } from '../../src/utils/pasantia.js'
@@ -32,22 +34,35 @@ describe('pasantia helpers (PasantePanel.vue)', () => {
     })
   })
 
-  it('calcula estados de las 4 fases de pasantia y extrae respuestas settled', () => {
+  it('usa las 4 etiquetas del catálogo de supervisión y empareja texto y color por estado', () => {
     const base = asegurarEstructuraFases(null)
     assert.equal(Object.keys(base).length, 4)
+    assert.equal(base.fase_1.nombre, 'Fase 1: Inicio')
+    assert.equal(base.fase_2.nombre, 'Fase 2: Proceso')
+    assert.equal(base.fase_3.nombre, 'Fase 3: Informe final')
+    assert.equal(base.fase_4.nombre, 'Fase 4: Finalizado')
+    assert.deepEqual(Object.values(CATALOGO_FASES_PASANTIA), [
+      'Fase 1: Inicio',
+      'Fase 2: Proceso',
+      'Fase 3: Informe final',
+      'Fase 4: Finalizado'
+    ])
 
-    assert.deepEqual(
-      calcularEstadoFasesEnVivo({ tieneCv: true, tieneReporte: false, tieneInformeFinal: false }),
-      { fase_1: 'completado', fase_2: 'pendiente', fase_3: 'pendiente', fase_4: 'pendiente' }
-    )
-    assert.deepEqual(
-      calcularEstadoFasesEnVivo({ tieneCv: true, tieneReporte: true, tieneInformeFinal: false }),
-      { fase_1: 'completado', fase_2: 'completado', fase_3: 'en_revision', fase_4: 'pendiente' }
-    )
-    assert.deepEqual(
-      calcularEstadoFasesEnVivo({ tieneCv: true, tieneReporte: true, tieneInformeFinal: true }),
-      { fase_1: 'completado', fase_2: 'completado', fase_3: 'completado', fase_4: 'en_revision' }
-    )
+    const bCompletado = obtenerBadgeEstadoFase('completado')
+    assert.equal(bCompletado.texto, '✓ Completado')
+    assert.equal(bCompletado.clase.includes('#10b981'), true)
+
+    const bEnProceso = obtenerBadgeEstadoFase('en_proceso')
+    assert.equal(bEnProceso.texto, '✓ En proceso')
+    assert.equal(bEnProceso.clase.includes('#FFC071'), true)
+
+    const bEnRevisionLegacy = obtenerBadgeEstadoFase('en_revision')
+    assert.equal(bEnRevisionLegacy.texto, '✓ En proceso')
+    assert.equal(bEnRevisionLegacy.clase.includes('#FFC071'), true)
+
+    const bPendiente = obtenerBadgeEstadoFase('pendiente')
+    assert.equal(bPendiente.texto, '✓ Pendiente')
+    assert.equal(bPendiente.clase.includes('bg-gray-200'), true)
 
     assert.deepEqual(extraerArrayRespuestaSettled({ status: 'rejected' }), [])
     assert.deepEqual(extraerArrayRespuestaSettled({ status: 'fulfilled', value: { data: { data: [1, 2] } } }), [1, 2])
@@ -55,16 +70,34 @@ describe('pasantia helpers (PasantePanel.vue)', () => {
       extraerFotoCvSettled({ status: 'fulfilled', value: { data: { cvs: [{ foto_url: '/api/storage/cvs/1.png' }] } } }, u => u),
       '/api/storage/cvs/1.png'
     )
+  })
 
-    assert.deepEqual(
-      calcularEstadosDesdeRespuestas({
-        cvRes: { status: 'fulfilled', value: { data: { cvs: [{ id: 1 }] } } },
-        repRes: { status: 'fulfilled', value: { data: { data: [{ id: 2 }] } } },
-        infRes: { status: 'rejected' },
-        fases: base,
-        hasLocalCv: false
-      }),
-      { fase_1: 'completado', fase_2: 'completado', fase_3: 'en_revision', fase_4: 'pendiente' }
-    )
+  it('PasantePanel delega cálculo de fases al backend sin recalcular aparte ni mostrar fase 4 naranja completada', () => {
+    const src = fs.readFileSync(path.join(process.cwd(), 'src/components/PasantePanel.vue'), 'utf8')
+    assert.equal(src.includes('Fases de mi pasantía:'), true)
+    assert.equal(src.includes('calcularEstadosDesdeRespuestas'), false)
+    assert.equal(src.includes('obtenerBadgeEstadoFase'), true)
+  })
+
+  it('ningún componente en src/ compara fase_actual contra las cadenas antiguas Fase 1..Fase 4', () => {
+    const componentesDir = path.join(process.cwd(), 'src/components')
+    const archivos = []
+    const recorrer = (dir) => {
+      for (const entrada of fs.readdirSync(dir, { withFileTypes: true })) {
+        const ruta = path.join(dir, entrada.name)
+        if (entrada.isDirectory()) {
+          recorrer(ruta)
+        } else if (entrada.name.endsWith('.vue')) {
+          archivos.push(ruta)
+        }
+      }
+    }
+    recorrer(componentesDir)
+
+    const patronViejo = /fase_actual\s*(?:===|!==|==|!=)\s*['"]Fase\s*[1-4]['"]/
+    for (const archivo of archivos) {
+      const contenido = fs.readFileSync(archivo, 'utf8')
+      assert.equal(patronViejo.test(contenido), false, `Comparación vieja encontrada en ${archivo}`)
+    }
   })
 })

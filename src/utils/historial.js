@@ -61,6 +61,10 @@ const actualizarProgresoItem = (item, estado) => {
   item.progreso = estado.ultimoProgreso > 0 ? estado.ultimoProgreso : (Number(item.progreso) || 0)
 }
 
+export const obtenerEstadoInicialIndicadores = () => true
+
+export const alternarEstadoIndicadores = (abierto) => !abierto
+
 export const normalizarProgresos = (lista) => {
   if (!Array.isArray(lista) || lista.length === 0) return []
 

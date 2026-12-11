@@ -60,18 +60,59 @@ class ReporteController extends Controller
             return $this->respuestaNoAutenticado('Usuario no autenticado.');
         }
 
-        $esPrivilegiado = $this->esUsuarioPrivilegiado($request);
-        $userIdFiltro = $esPrivilegiado ? $request->query('user_id') : $authUserId;
-        $pasanteId = $esPrivilegiado ? $request->query('pasante_id') : null;
+        $esAdmin = $this->esAdminOVicedecano($request);
+        $esSup = $this->esSupervisor($request);
+
+        $userIdFiltro = $request->filled('user_id') ? (int) $request->query('user_id') : null;
+        $pasanteIdFiltro = $request->filled('pasante_id') ? (int) $request->query('pasante_id') : null;
+
+        if ($userIdFiltro !== null && !$this->puedeAccederARecurso($request, $userIdFiltro)) {
+            return $this->respuestaNoAutorizado('No tienes permiso para consultar los reportes de otro usuario.');
+        }
+
+        if ($pasanteIdFiltro !== null) {
+            $pasanteObjetivo = Pasante::find($pasanteIdFiltro);
+            if ($pasanteObjetivo === null) {
+                if (!$esAdmin) {
+                    return $this->respuestaNoAutorizado('No tienes permiso para consultar los reportes de este pasante.');
+                }
+            } elseif (!$this->puedeAccederARecurso($request, (int) $pasanteObjetivo->user_id)) {
+                return $this->respuestaNoAutorizado('No tienes permiso para consultar los reportes de este pasante.');
+            }
+        }
+
+        $assignedUserIds = $esSup ? $this->obtenerUserIdsAsignadosASupervisor($authUserId) : [];
+
+        if (!$esAdmin && $userIdFiltro === null && $pasanteIdFiltro === null) {
+            if ($esSup && empty($assignedUserIds)) {
+                return response()->json([
+                    'exito' => true,
+                    'data' => [],
+                    'informes_finales' => [],
+                ]);
+            }
+            if (!$esSup) {
+                $userIdFiltro = $authUserId;
+            }
+        }
 
         $query = Reporte::with('actividades')
             ->withCount('actividades')
             ->orderByDesc('created_at');
 
-        if (!empty($userIdFiltro)) {
+        $informesQuery = \App\Models\InformeFinal::with(['reportes', 'presupuestoItems'])
+            ->withCount('reportes')
+            ->orderByDesc('created_at');
+
+        if ($userIdFiltro !== null) {
             $query->where('user_id', $userIdFiltro);
-        } elseif (!empty($pasanteId)) {
-            $query->where('pasante_id', $pasanteId);
+            $informesQuery->where('user_id', $userIdFiltro);
+        } elseif ($pasanteIdFiltro !== null) {
+            $query->where('pasante_id', $pasanteIdFiltro);
+            $informesQuery->where('pasante_id', $pasanteIdFiltro);
+        } elseif ($esSup) {
+            $query->whereIn('user_id', $assignedUserIds);
+            $informesQuery->whereIn('user_id', $assignedUserIds);
         }
 
         // Filtro de búsqueda por mes, área, nombre del pasante u objetivo
@@ -87,26 +128,12 @@ class ReporteController extends Controller
 
         // Filtro por estado ('Enviado', 'En revisión', 'Aprobado', 'Observado')
         if ($request->filled('estado') && $request->query('estado') !== 'Todos') {
-            $query->where('estado', $request->query('estado'));
+            $estadoFiltro = $request->query('estado');
+            $query->where('estado', $estadoFiltro);
+            $informesQuery->where('estado', $estadoFiltro);
         }
 
         $reportes = $query->get();
-
-        // Obtener los informes finales del usuario/pasante para reflejarlos en el módulo
-        $informesQuery = \App\Models\InformeFinal::with(['reportes', 'presupuestoItems'])
-            ->withCount('reportes')
-            ->orderByDesc('created_at');
-
-        if (!empty($userIdFiltro)) {
-            $informesQuery->where('user_id', $userIdFiltro);
-        } elseif (!empty($pasanteId)) {
-            $informesQuery->where('pasante_id', $pasanteId);
-        }
-
-        if ($request->filled('estado') && $request->query('estado') !== 'Todos') {
-            $informesQuery->where('estado', $request->query('estado'));
-        }
-
         $informesFinales = $informesQuery->get();
 
         return response()->json([
@@ -162,14 +189,21 @@ class ReporteController extends Controller
         $this->normalizarDatosActividades($request);
         $validated = $this->validarDatosReporte($request, false);
 
-        $esPrivilegiado = $this->esUsuarioPrivilegiado($request);
-        if ($request->filled('user_id') && (int) $validated['user_id'] !== $authUserId && !$esPrivilegiado) {
+        $esAdmin = $this->esAdminOVicedecano($request);
+        if ($request->filled('user_id') && (int) $validated['user_id'] !== $authUserId && !$esAdmin) {
             return $this->respuestaNoAutorizado('No tienes permiso para crear un reporte a nombre de otro usuario.');
         }
 
-        $userId = $esPrivilegiado ? (int) ($validated['user_id'] ?? $authUserId) : $authUserId;
+        if ($request->filled('pasante_id') && !$esAdmin) {
+            $pasanteObjetivo = Pasante::find((int) $validated['pasante_id']);
+            if ($pasanteObjetivo === null || (int) $pasanteObjetivo->user_id !== $authUserId) {
+                return $this->respuestaNoAutorizado('No tienes permiso para crear un reporte para otro pasante.');
+            }
+        }
 
-        $pasanteId = $esPrivilegiado ? ($validated['pasante_id'] ?? null) : null;
+        $userId = $esAdmin ? (int) ($validated['user_id'] ?? $authUserId) : $authUserId;
+
+        $pasanteId = $esAdmin ? ($validated['pasante_id'] ?? null) : null;
         if (empty($pasanteId)) {
             $pasante = Pasante::where('user_id', $userId)->first();
             if ($pasante !== null) {
@@ -179,7 +213,7 @@ class ReporteController extends Controller
 
         $urlsEvidencias = $this->procesarEvidencias($request);
 
-        return DB::transaction(function () use ($validated, $userId, $pasanteId, $urlsEvidencias) {
+        $reporte = DB::transaction(function () use ($validated, $userId, $pasanteId, $urlsEvidencias) {
             $reporte = Reporte::create([
                 'user_id' => $userId,
                 'pasante_id' => $pasanteId,
@@ -194,14 +228,17 @@ class ReporteController extends Controller
             ]);
 
             $this->guardarActividades($reporte, $validated['actividades'] ?? []);
-            $this->registrarEventosNuevoReporte($reporte, (int)$userId, $validated, $urlsEvidencias);
 
-            return response()->json([
-                'exito' => true,
-                'mensaje' => 'Reporte creado y enviado exitosamente.',
-                'data' => $reporte->load('actividades')
-            ], 201);
+            return $reporte;
         });
+
+        $this->registrarEventosNuevoReporte($reporte, (int)$userId, $validated, $urlsEvidencias);
+
+        return response()->json([
+            'exito' => true,
+            'mensaje' => 'Reporte creado y enviado exitosamente.',
+            'data' => $reporte->load('actividades')
+        ], 201);
     }
 
     /**
@@ -236,7 +273,7 @@ class ReporteController extends Controller
         $conteoEvidenciasAntes = count($reporte->evidencias ?? []);
         $urlsEvidencias = $this->procesarEvidencias($request, $reporte->evidencias ?? []);
 
-        return DB::transaction(function () use ($reporte, $validated, $urlsEvidencias, $conteoActividadesAntes, $conteoEvidenciasAntes, $authUserId) {
+        DB::transaction(function () use ($reporte, $validated, $urlsEvidencias) {
             $reporte->update([
                 'area_pasantia' => $validated['area_pasantia'],
                 'nombre_pasante' => $validated['nombre_pasante'],
@@ -252,29 +289,29 @@ class ReporteController extends Controller
                 $reporte->actividades()->delete();
                 $this->guardarActividades($reporte, $validated['actividades']);
             }
-
-            $userId = (int) ($reporte->user_id ?? $authUserId);
-            $conteoActividadesDespues = isset($validated['actividades']) ? count($validated['actividades']) : $conteoActividadesAntes;
-            $conteoEvidenciasDespues = count($urlsEvidencias);
-
-            $this->registrarEventosActualizacionReporte(
-                $reporte,
-                $userId,
-                [
-                    'mes' => $validated['mes'] ?? $reporte->mes,
-                    'actividades_antes' => $conteoActividadesAntes,
-                    'actividades_despues' => $conteoActividadesDespues,
-                    'evidencias_antes' => $conteoEvidenciasAntes,
-                    'evidencias_despues' => $conteoEvidenciasDespues,
-                ]
-            );
-
-            return response()->json([
-                'exito' => true,
-                'mensaje' => 'Reporte actualizado exitosamente.',
-                'data' => $reporte->load('actividades')
-            ]);
         });
+
+        $userId = (int) ($reporte->user_id ?? $authUserId);
+        $conteoActividadesDespues = isset($validated['actividades']) ? count($validated['actividades']) : $conteoActividadesAntes;
+        $conteoEvidenciasDespues = count($urlsEvidencias);
+
+        $this->registrarEventosActualizacionReporte(
+            $reporte,
+            $userId,
+            [
+                'mes' => $validated['mes'] ?? $reporte->mes,
+                'actividades_antes' => $conteoActividadesAntes,
+                'actividades_despues' => $conteoActividadesDespues,
+                'evidencias_antes' => $conteoEvidenciasAntes,
+                'evidencias_despues' => $conteoEvidenciasDespues,
+            ]
+        );
+
+        return response()->json([
+            'exito' => true,
+            'mensaje' => 'Reporte actualizado exitosamente.',
+            'data' => $reporte->load('actividades')
+        ]);
     }
 
         /**
@@ -345,6 +382,10 @@ class ReporteController extends Controller
                 'exito' => false,
                 'mensaje' => 'Reporte no encontrado'
             ], 404);
+        }
+
+        if (!$this->puedeSupervisarUsuario($request, (int) $reporte->user_id)) {
+            return $this->respuestaNoAutorizado('No tienes permiso para cambiar el estado de un reporte de un pasante no asignado.');
         }
 
         $reporte->update(['estado' => $request->estado]);

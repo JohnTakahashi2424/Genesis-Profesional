@@ -1,3 +1,36 @@
+export const CATALOGO_FASES_PASANTIA = {
+  fase_1: 'Fase 1: Inicio',
+  fase_2: 'Fase 2: Proceso',
+  fase_3: 'Fase 3: Informe final',
+  fase_4: 'Fase 4: Finalizado'
+}
+
+export const BADGE_ESTADO_FASE = {
+  completado: {
+    texto: '✓ Completado',
+    clase: 'bg-[#10b981] text-black shadow-xs'
+  },
+  en_proceso: {
+    texto: '✓ En proceso',
+    clase: 'bg-[#FFC071] text-gray-900 shadow-xs'
+  },
+  pendiente: {
+    texto: '✓ Pendiente',
+    clase: 'bg-gray-200 text-gray-700'
+  }
+}
+
+export const obtenerBadgeEstadoFase = (estado) => {
+  const normalizado = String(estado || '').trim().toLowerCase()
+  if (normalizado === 'completado') {
+    return BADGE_ESTADO_FASE.completado
+  }
+  if (normalizado === 'en_proceso' || normalizado === 'en_revision') {
+    return BADGE_ESTADO_FASE.en_proceso
+  }
+  return BADGE_ESTADO_FASE.pendiente
+}
+
 export const construirNombreCompletoUsuario = (usuario) => {
   if (usuario?.nombre_completo) return usuario.nombre_completo
   const primerSegmento = usuario?.nombres || usuario?.nombre || ''
@@ -37,25 +70,24 @@ export const construirConfigRespaldoNotificaciones = (usuario, token) => {
 }
 
 export const asegurarEstructuraFases = (fases) => {
-  if (fases) return fases
+  const base = fases && typeof fases === 'object' ? fases : {}
   return {
-    fase_1: { nombre: 'Fase 1: Currículum', estado: 'pendiente' },
-    fase_2: { nombre: 'Fase 2: Aceptado', estado: 'pendiente' },
-    fase_3: { nombre: 'Fase 3: Prácticas', estado: 'pendiente' },
-    fase_4: { nombre: 'Fase 4: Informe final', estado: 'pendiente' }
-  }
-}
-
-export const calcularEstadoFasesEnVivo = ({ tieneCv, tieneReporte, tieneInformeFinal }) => {
-  const estadoFase3 = tieneInformeFinal
-    ? 'completado'
-    : (tieneReporte ? 'en_revision' : 'pendiente')
-
-  return {
-    fase_1: tieneCv ? 'completado' : 'pendiente',
-    fase_2: (tieneReporte || tieneInformeFinal) ? 'completado' : 'pendiente',
-    fase_3: estadoFase3,
-    fase_4: tieneInformeFinal ? 'en_revision' : 'pendiente'
+    fase_1: {
+      nombre: base.fase_1?.etiqueta || base.fase_1?.nombre || CATALOGO_FASES_PASANTIA.fase_1,
+      estado: base.fase_1?.estado || 'pendiente'
+    },
+    fase_2: {
+      nombre: base.fase_2?.etiqueta || base.fase_2?.nombre || CATALOGO_FASES_PASANTIA.fase_2,
+      estado: base.fase_2?.estado || 'pendiente'
+    },
+    fase_3: {
+      nombre: base.fase_3?.etiqueta || base.fase_3?.nombre || CATALOGO_FASES_PASANTIA.fase_3,
+      estado: base.fase_3?.estado || 'pendiente'
+    },
+    fase_4: {
+      nombre: base.fase_4?.etiqueta || base.fase_4?.nombre || CATALOGO_FASES_PASANTIA.fase_4,
+      estado: base.fase_4?.estado || 'pendiente'
+    }
   }
 }
 
@@ -72,18 +104,4 @@ export const extraerFotoCvSettled = (cvSettled, normalizarUrl) => {
   const cv = cvs[0]
   const fotoBD = cv?.foto_url || cv?.foto || cv?.avatar
   return fotoBD ? normalizarUrl(fotoBD) : null
-}
-
-const tieneCvSettled = (cvRes) => {
-  return cvRes?.status === 'fulfilled' && Boolean(cvRes.value?.data?.cvs?.length)
-}
-
-export const calcularEstadosDesdeRespuestas = ({ cvRes, repRes, infRes, fases, hasLocalCv }) => {
-  const tieneCv = tieneCvSettled(cvRes) || hasLocalCv || fases.fase_1.estado === 'completado'
-  const tieneReporte = extraerArrayRespuestaSettled(repRes).length > 0 || fases.fase_2.estado === 'completado'
-  const tieneInformeFinal = extraerArrayRespuestaSettled(infRes).length > 0
-    || fases.fase_4.estado === 'en_revision'
-    || fases.fase_4.estado === 'completado'
-
-  return calcularEstadoFasesEnVivo({ tieneCv, tieneReporte, tieneInformeFinal })
 }
