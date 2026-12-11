@@ -1,8 +1,11 @@
 <script setup>
 import { authStorage } from '../utils/storage'
+import { logger } from '../utils/logger'
 
 import { ref, onMounted } from 'vue'
 import axios from 'axios'
+import { sanitizarUrlSegura, abrirUrlSegura } from '../utils/url'
+import { mostrarAviso } from '../utils/avisos'
 
 const emit = defineEmits(['volver'])
 
@@ -56,7 +59,7 @@ const cargarPortafolios = async () => {
           portafolios.value = [
             {
               id: 1,
-              titulo: 'My portafolio',
+              titulo: 'Mi portafolio',
               link_portafolio: resOld.data.link_portafolio
             }
           ]
@@ -92,9 +95,11 @@ const guardarPortafolio = async () => {
     const userId = usuario.value?.id || usuario.value?.user_id || 0
     const headers = getAuthHeaders()
 
-    let linkFinal = form.value.link.trim()
-    if (!linkFinal.startsWith('http://') && !linkFinal.startsWith('https://')) {
-      linkFinal = 'https://' + linkFinal
+    const linkFinal = sanitizarUrlSegura(form.value.link.trim(), { defaultHttps: true })
+    if (!linkFinal) {
+      errorMensaje.value = 'Por favor ingresa un enlace HTTP o HTTPS válido.'
+      guardando.value = false
+      return
     }
 
     if (modoEdicion.value && idEditando.value) {
@@ -172,8 +177,12 @@ const eliminarPortafolio = async (id) => {
     await cargarPortafolios()
   } catch (err) {
     logger.error('Error al eliminar portafolio:', err)
-    alert(err.response?.data?.mensaje || 'No fue posible eliminar el enlace.')
+    mostrarAviso(err.response?.data?.mensaje || 'No fue posible eliminar el enlace.')
   }
+}
+
+const abrirEnlacePortafolio = (item) => {
+  abrirUrlSegura(item.link_portafolio || item.link, { defaultHttps: true })
 }
 
 onMounted(() => {
@@ -184,27 +193,7 @@ onMounted(() => {
 <template>
   <div class="w-full max-w-7xl mx-auto px-2 sm:px-6 py-6 font-sans">
     
-    <!-- Mensaje de éxito fiel a diseño (Imagen 1) -->
-    <div 
-      v-if="exitoMensaje" 
-      class="mb-6 px-4 py-3 rounded-lg bg-[#EAFBF1] border border-[#6CE9A6] text-[#027A48] text-sm font-medium flex items-center justify-between shadow-2xs transition-all"
-    >
-      <div class="flex items-center gap-2.5">
-        <span class="w-5 h-5 rounded-full bg-[#12B76A] text-white flex items-center justify-center shrink-0">
-          <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" viewBox="0 0 20 20" fill="currentColor">
-            <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd" />
-          </svg>
-        </span>
-        <span>{{ exitoMensaje }}</span>
-      </div>
-      <button @click="exitoMensaje = ''" class="text-[#027A48] hover:opacity-80 p-1 cursor-pointer">
-        <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
-        </svg>
-      </button>
-    </div>
-
-    <!-- Mensaje de error flotante/alerta -->
+    <!-- Mensaje de error -->
     <div 
       v-if="errorMensaje" 
       class="mb-6 p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm font-medium flex items-center justify-between shadow-xs transition-all"
@@ -218,39 +207,44 @@ onMounted(() => {
       <button @click="errorMensaje = ''" class="text-rose-600 hover:text-rose-900 font-bold ml-4">✕</button>
     </div>
 
-    <!-- CONTENEDOR PRINCIPAL: 2 COLUMNAS (ALTA FIDELIDAD CON CAPTURA 1) -->
+    <!-- CONTENEDOR PRINCIPAL: 2 COLUMNAS (ALTA FIDELIDAD CON CAPTURA FIGMA - IMAGEN 2) -->
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start min-w-0">
       
       <!-- ========================================================================= -->
       <!-- COLUMNA IZQUIERDA: FORMULARIO "Añade un nuevo enlace de portafolio"      -->
       <!-- ========================================================================= -->
-      <div class="lg:col-span-5 min-w-0">
-        <div class="bg-[#F4F7FD] border border-[#7FA9E0] rounded-2xl p-7 sm:p-9 shadow-[2px_2px_0px_0px_rgba(0,11,88,0.06)] min-w-0">
+      <div class="lg:col-span-5 min-w-0 lg:mt-[29px]">
+        <div class="bg-[#F0F4FA] border border-[#7FA9E0] rounded-[16px] p-7 sm:p-9 shadow-xs min-w-0">
           
-          <!-- Título elegante en fuente Lora/Serif centrado -->
+          <!-- Título elegante en fuente Lora/Serif centrado a dos líneas -->
           <h2 
-            class="text-xl sm:text-2xl font-bold text-center text-gray-900 mb-7 leading-snug break-words"
+            class="text-2xl sm:text-[26px] font-normal text-center text-black mb-8 leading-snug tracking-normal px-2 break-words"
             style="font-family: 'Lora', Georgia, serif;"
           >
-            {{ modoEdicion ? 'Editar enlace de portafolio' : 'Añade un nuevo enlace de portafolio' }}
+            <template v-if="modoEdicion">
+              Editar enlace de<br>portafolio
+            </template>
+            <template v-else>
+              Añade un nuevo enlace de<br>portafolio
+            </template>
           </h2>
 
           <form @submit.prevent="guardarPortafolio" novalidate class="space-y-5">
             <!-- Campo 1: Título* -->
             <div class="min-w-0">
               <label for="porta-titulo" class="block text-sm font-semibold text-gray-900 mb-1.5">
-                Título<span class="text-rose-500">*</span>
+                Título<span class="text-red-500">*</span>
               </label>
               <input 
                 id="porta-titulo"
                 v-model="form.titulo"
                 type="text"
-                placeholder="My portafolio"
-                :class="intentoGuardar && !form.titulo.trim() ? 'border-rose-500 focus:border-rose-600 bg-rose-50/20' : 'border-[#7FA9E0] focus:border-blue-600'"
-                class="w-full px-4 py-2.5 rounded-[8px] bg-white border text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-1 focus:ring-blue-500 shadow-xs transition-colors"
+                placeholder="Mi portafolio"
+                :class="intentoGuardar && !form.titulo.trim() ? 'border-red-500 focus:border-red-600 bg-red-50/20' : 'border-[#7FA9E0] focus:border-blue-600'"
+                class="w-full px-4 py-2.5 rounded-[8px] bg-white border text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-1 focus:ring-blue-500 shadow-2xs transition-colors"
               />
-              <p v-if="intentoGuardar && !form.titulo.trim()" class="flex items-center gap-1.5 text-xs text-rose-500 font-medium mt-1">
-                <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-rose-500 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <p v-if="intentoGuardar && !form.titulo.trim()" class="flex items-center gap-1.5 text-xs text-red-500 font-medium mt-1">
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-red-500 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <circle cx="12" cy="12" r="10"></circle>
                   <line x1="12" y1="16" x2="12" y2="12"></line>
                   <line x1="12" y1="8" x2="12.01" y2="8"></line>
@@ -262,18 +256,18 @@ onMounted(() => {
             <!-- Campo 2: Link del portafolio* -->
             <div class="min-w-0">
               <label for="porta-link" class="block text-sm font-semibold text-gray-900 mb-1.5">
-                Link del portafolio<span class="text-rose-500">*</span>
+                Link del portafolio<span class="text-red-500">*</span>
               </label>
               <input 
                 id="porta-link"
                 v-model="form.link"
                 type="text"
                 placeholder="http://portafolio.com"
-                :class="intentoGuardar && !form.link.trim() ? 'border-rose-500 focus:border-rose-600 bg-rose-50/20' : 'border-[#7FA9E0] focus:border-blue-600'"
-                class="w-full px-4 py-2.5 rounded-[8px] bg-white border text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-500 shadow-xs transition-colors"
+                :class="intentoGuardar && !form.link.trim() ? 'border-red-500 focus:border-red-600 bg-red-50/20' : 'border-[#7FA9E0] focus:border-blue-600'"
+                class="w-full px-4 py-2.5 rounded-[8px] bg-white border text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-1 focus:ring-blue-500 shadow-2xs transition-colors"
               />
-              <p v-if="intentoGuardar && !form.link.trim()" class="flex items-center gap-1.5 text-xs text-rose-500 font-medium mt-1">
-                <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-rose-500 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <p v-if="intentoGuardar && !form.link.trim()" class="flex items-center gap-1.5 text-xs text-red-500 font-medium mt-1">
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-red-500 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <circle cx="12" cy="12" r="10"></circle>
                   <line x1="12" y1="16" x2="12" y2="12"></line>
                   <line x1="12" y1="8" x2="12.01" y2="8"></line>
@@ -287,9 +281,9 @@ onMounted(() => {
               <button 
                 type="submit"
                 :disabled="guardando"
-                class="bg-[#000B58] hover:bg-[#010C67] text-white px-5 py-2.5 rounded-[8px] text-sm font-medium flex items-center gap-2.5 transition-colors shadow-xs cursor-pointer disabled:opacity-60"
+                class="bg-[#000B58] hover:bg-[#001064] text-white px-5 py-2.5 rounded-[8px] text-sm font-medium inline-flex items-center gap-2.5 transition-colors shadow-2xs cursor-pointer disabled:opacity-60"
               >
-                <!-- Ícono de disquete (Floppy Disk) de la captura -->
+                <!-- Ícono de disquete (Floppy Disk) idéntico a la captura -->
                 <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="shrink-0">
                   <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
                   <polyline points="17 21 17 13 7 13 7 21"></polyline>
@@ -312,22 +306,22 @@ onMounted(() => {
       </div>
 
       <!-- ========================================================================= -->
-      <!-- COLUMNA DERECHA: LISTADO DE ENLACES DE PORTAFOLIO                         -->
+      <!-- COLUMNA DERECHA: LISTADO DE ENLACES (ALTA FIDELIDAD CON CAPTURA FIGMA)   -->
       <!-- ========================================================================= -->
       <div class="lg:col-span-7 min-w-0">
         
-        <!-- Contenedor exterior con borde azul claro tipo maqueta -->
-        <div class="bg-white border border-[#7FA9E0] rounded-2xl p-6 sm:p-8 min-h-[360px] shadow-[2px_2px_0px_0px_rgba(0,11,88,0.06)] min-w-0">
-          
-          <!-- Encabezados de Columna (Título / Link / Acciones) -->
-          <div class="grid grid-cols-12 text-sm font-medium text-gray-500 mb-3 px-4 select-none">
-            <div class="col-span-4 text-left font-medium">Título</div>
-            <div class="col-span-5 text-left font-medium">Link</div>
-            <div class="col-span-3 text-right font-medium pr-2">Acciones</div>
-          </div>
+        <!-- CABECERA SUPERIOR: Título, Link, Acciones (Alineados fuera del recuadro) -->
+        <div class="grid grid-cols-12 text-sm text-gray-500 font-normal px-5 mb-2 select-none">
+          <div class="col-span-4 pl-1">Título</div>
+          <div class="col-span-5 pl-1">Link</div>
+          <div class="col-span-3 text-right pr-4">Acciones</div>
+        </div>
 
+        <!-- RECUADRO AZUL PRINCIPAL QUE CONTIENE LAS CARDS BLANCAS -->
+        <div class="border border-[#7FA9E0] rounded-[16px] p-5 sm:p-6 bg-white min-h-[420px] flex flex-col justify-start min-w-0">
+          
           <!-- Spinner de carga -->
-          <div v-if="cargando" class="flex flex-col items-center justify-center py-12 text-gray-400">
+          <div v-if="cargando" class="flex flex-col items-center justify-center py-16 text-gray-400">
             <svg class="animate-spin h-8 w-8 text-[#000B58] mb-2" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
               <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
               <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
@@ -338,22 +332,19 @@ onMounted(() => {
           <!-- Estado vacío si no hay enlaces aún -->
           <div 
             v-else-if="portafolios.length === 0" 
-            class="flex flex-col items-center justify-center py-16 text-center text-gray-400"
+            class="flex flex-col items-center justify-center py-20 text-center text-gray-400"
           >
-            <svg xmlns="http://www.w3.org/2000/svg" class="w-12 h-12 text-gray-300 mb-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
-            </svg>
-            <p class="text-sm font-medium text-gray-600">Aún no tienes enlaces añadidos</p>
-            <p class="text-xs text-gray-400 mt-1">Usa el formulario de la izquierda para agregar tu primer enlace.</p>
+            <p class="text-sm font-medium text-gray-500">Aún no tienes enlaces añadidos</p>
+            <p class="text-xs text-gray-400 mt-1">Usa el formulario de la izquierda para agregar tu portafolio.</p>
           </div>
 
-          <!-- Lista de enlaces en píldoras redondeadas con borde azul claro -->
-          <div v-else class="space-y-3">
+          <!-- Lista de enlaces (Cards blancas con borde azul #7FA9E0) -->
+          <div v-else class="space-y-4">
             <div 
               v-for="item in portafolios" 
               :key="item.id"
-              class="border border-[#7FA9E0] rounded-[10px] px-4 py-3 bg-white grid grid-cols-12 items-center gap-3 transition-all hover:border-blue-500 shadow-2xs min-w-0"
-              :class="modoEdicion && idEditando === item.id ? 'ring-2 ring-[#000B58] bg-blue-50/20' : ''"
+              class="border border-[#7FA9E0] rounded-[12px] px-5 py-3.5 bg-white grid grid-cols-12 items-center min-w-0 shadow-2xs hover:shadow-xs transition-shadow"
+              :class="modoEdicion && idEditando === item.id ? 'ring-2 ring-[#000B58]' : ''"
             >
               <!-- 1. Título -->
               <div class="col-span-4 min-w-0 pr-2">
@@ -362,36 +353,46 @@ onMounted(() => {
                   :title="item.titulo"
                   style="overflow-wrap: anywhere; word-break: break-word;"
                 >
-                  {{ item.titulo || 'My portafolio' }}
+                  {{ item.titulo || 'Mi portafolio' }}
                 </span>
               </div>
 
               <!-- 2. Link -->
               <div class="col-span-5 min-w-0 pr-2">
-                <a 
-                  :href="(item.link_portafolio || item.link || '').startsWith('http') ? (item.link_portafolio || item.link) : 'https://' + (item.link_portafolio || item.link)"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="text-sm text-gray-700 hover:text-blue-600 hover:underline truncate block [overflow-wrap:anywhere]"
+                <button
+                  v-if="sanitizarUrlSegura(item.link_portafolio || item.link, { defaultHttps: true })"
+                  type="button"
+                  @click="abrirEnlacePortafolio(item)"
+                  class="text-sm text-gray-700 hover:text-blue-600 hover:underline truncate block text-left w-full cursor-pointer [overflow-wrap:anywhere]"
                   :title="item.link_portafolio || item.link"
                   style="overflow-wrap: anywhere; word-break: break-all;"
                 >
                   {{ item.link_portafolio || item.link }}
-                </a>
+                </button>
+                <span
+                  v-else
+                  class="text-sm text-gray-400 truncate block [overflow-wrap:anywhere]"
+                  :title="item.link_portafolio || item.link"
+                  style="overflow-wrap: anywhere; word-break: break-all;"
+                >
+                  {{ item.link_portafolio || item.link }}
+                </span>
               </div>
 
-              <!-- 3. Acciones (Lápiz y Basurero Rojo) -->
+              <!-- 3. Acciones (Lápiz y Basurero Rojo de Figma) -->
               <div class="col-span-3 flex items-center justify-end gap-3 pr-1 shrink-0">
                 
-                <!-- Botón Editar (Lápiz) -->
+                <!-- Botón Editar (Lápiz Fiel a Figma) -->
                 <button 
                   type="button"
                   @click="iniciarEdicion(item)"
                   title="Editar enlace"
                   class="text-gray-800 hover:text-[#000B58] p-1 rounded-sm transition-colors cursor-pointer shrink-0"
                 >
-                  <svg xmlns="http://www.w3.org/2000/svg" class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"></path>
+                  <svg xmlns="http://www.w3.org/2000/svg" class="w-[18px] h-[18px] text-black shrink-0" viewBox="0 0 24 24" fill="none">
+                    <path d="M15.8 4.2C16.4 3.6 17.4 3.6 18 4.2L19.8 6C20.4 6.6 20.4 7.6 19.8 8.2L17.5 10.5L13.5 6.5L15.8 4.2Z" fill="currentColor" />
+                    <path d="M12.2 7.8L16.2 11.8L6.8 21.2H2.8V17.2L12.2 7.8Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" fill="none" />
+                    <path d="M5.5 18.5L7 20" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
                   </svg>
                 </button>
 
@@ -419,4 +420,3 @@ onMounted(() => {
 
   </div>
 </template>
-

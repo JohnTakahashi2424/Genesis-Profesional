@@ -13,233 +13,95 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
-        // Estudiante solicitado (USSS094524)
-        DB::table('estudiantes')->insert([
-            'codigo_estudiante' => 'USSS094524',
-            'nombres' => 'Steven',
-            'apellidos' => 'Campos',
-            'genero' => 'Masculino',
-            'estado_civil' => 'Soltero',
-            'dui' => '06482910-3',
-            'direccion' => 'Colonia Escalón, Calle El Mirador, San Salvador',
-            'fecha_nacimiento' => '2003-08-15',
-            'departamento_nacimiento' => 'SAN SALVADOR',
-            'municipio_nacimiento' => 'SAN SALVADOR',
-            'pais' => 'EL SALVADOR',
-            'correo_principal' => 'steven.campos@gmail.com',
-            'correo_secundario' => 'usss094524@ugb.edu.sv',
-            'telefono' => '2255-8899',
-            'celular' => '7845-1234',
-            'es_estudiante_activo' => true,
-            'carrera' => 'Ingeniería en Sistemas y Redes Informáticas',
-            'created_at' => now(),
-            'updated_at' => now()
-        ]);
+        if (app()->isProduction()) {
+            throw new \RuntimeException('La ejecución de seeders está deshabilitada en producción.');
+        }
 
-        // 1. Crear el Estudiante para verificación (USSS027724)
-        DB::table('estudiantes')->insert([
-            'codigo_estudiante' => 'USSS027724',
-            'nombres' => 'Emerson',
-            'apellidos' => 'Chavarria',
-            'genero' => 'Masculino',
-            'estado_civil' => 'Soltero',
-            'dui' => '06835489-5',
-            'direccion' => 'CANTON EL CERRITO, CASERIO EL TANQUE, USULUTAN, USULUTAN.',
-            'fecha_nacimiento' => '2005-02-26',
-            'departamento_nacimiento' => 'SAN SALVADOR',
-            'municipio_nacimiento' => 'SAN SALVADOR',
-            'pais' => 'EL SALVADOR',
-            'correo_principal' => 'emersonchavarria578@gmail.com',
-            'correo_secundario' => 'usss027724@ugb.edu.sv',
-            'telefono' => '7672-2390',
-            'celular' => '7672-2390',
-            'es_estudiante_activo' => true,
-            'created_at' => now(),
-            'updated_at' => now()
-        ]);
-
-        // Otro estudiante de prueba
-        DB::table('estudiantes')->insert([
-            'codigo_estudiante' => 'USM123456',
-            'nombres' => 'Ana',
-            'apellidos' => 'Martínez',
-            'genero' => 'Femenino',
-            'estado_civil' => 'Soltera',
-            'dui' => '05432198-1',
-            'direccion' => 'Barrio El Centro, San Miguel',
-            'fecha_nacimiento' => '2002-05-15',
-            'departamento_nacimiento' => 'SAN MIGUEL',
-            'municipio_nacimiento' => 'SAN MIGUEL',
-            'pais' => 'EL SALVADOR',
-            'correo_principal' => 'ana.martinez@gmail.com',
-            'correo_secundario' => 'usm123456@ugb.edu.sv',
-            'telefono' => '7788-9900',
-            'celular' => '7788-9900',
-            'es_estudiante_activo' => true,
-            'created_at' => now(),
-            'updated_at' => now()
-        ]);
-
-        // 5 Estudiantes de prueba adicionales para registro (USSS, terminación entre 20 y 24)
-        DB::table('estudiantes')->insert([
-            [
-                'codigo_estudiante' => 'USSS010120',
-                'nombres' => 'Juan',
-                'apellidos' => 'Pérez',
-                'genero' => 'Masculino',
+        // Estudiantes ficticios de prueba (datos sintéticos para entorno local/pruebas)
+        $estudiantes = [];
+        for ($i = 1; $i <= 8; $i++) {
+            $codigo = sprintf('TEST%06d', $i);
+            $correoInst = strtolower($codigo) . '@ugb.edu.sv';
+            $estudiantes[] = [
+                'codigo_estudiante' => $codigo,
+                'nombres' => sprintf('Estudiante Demo %02d', $i),
+                'apellidos' => sprintf('Apellido Prueba %02d', $i),
+                'genero' => ($i % 2 === 0) ? 'Femenino' : 'Masculino',
                 'estado_civil' => 'Soltero',
-                'dui' => '06012345-1',
-                'direccion' => 'Colonia Médica, San Salvador',
-                'fecha_nacimiento' => '2004-03-12',
+                'dui' => sprintf('0000%04d-0', $i),
+                'direccion' => sprintf('Dirección ficticia #%d, Ciudad Demo', $i),
+                'fecha_nacimiento' => sprintf('2000-01-%02d', $i),
                 'departamento_nacimiento' => 'SAN SALVADOR',
                 'municipio_nacimiento' => 'SAN SALVADOR',
                 'pais' => 'EL SALVADOR',
-                'correo_principal' => 'juan.perez@gmail.com',
-                'correo_secundario' => 'usss010120@ugb.edu.sv',
-                'telefono' => '2222-3333',
-                'celular' => '7777-8888',
+                'correo_principal' => sprintf('estudiante%d@example.com', $i),
+                'correo_secundario' => $correoInst,
+                'telefono' => sprintf('0000-%04d', $i),
+                'celular' => sprintf('0000-%04d', 1000 + $i),
                 'es_estudiante_activo' => true,
+                'carrera' => 'Ingeniería en Sistemas y Redes Informáticas',
                 'created_at' => now(),
-                'updated_at' => now()
-            ],
-            [
-                'codigo_estudiante' => 'USSS020221',
-                'nombres' => 'María',
-                'apellidos' => 'Gómez',
-                'genero' => 'Femenino',
-                'estado_civil' => 'Soltera',
-                'dui' => '06023456-2',
-                'direccion' => 'Residencial Altavista, Ilopango',
-                'fecha_nacimiento' => '2003-07-22',
-                'departamento_nacimiento' => 'SAN SALVADOR',
-                'municipio_nacimiento' => 'ILOPANGO',
-                'pais' => 'EL SALVADOR',
-                'correo_principal' => 'maria.gomez@gmail.com',
-                'correo_secundario' => 'usss020221@ugb.edu.sv',
-                'telefono' => '2233-4455',
-                'celular' => '7654-3210',
-                'es_estudiante_activo' => true,
-                'created_at' => now(),
-                'updated_at' => now()
-            ],
-            [
-                'codigo_estudiante' => 'USSS030322',
-                'nombres' => 'Carlos',
-                'apellidos' => 'López',
-                'genero' => 'Masculino',
-                'estado_civil' => 'Soltero',
-                'dui' => '06034567-3',
-                'direccion' => 'Urbanización La Cima, San Salvador',
-                'fecha_nacimiento' => '2004-11-05',
-                'departamento_nacimiento' => 'SAN SALVADOR',
-                'municipio_nacimiento' => 'SAN SALVADOR',
-                'pais' => 'EL SALVADOR',
-                'correo_principal' => 'carlos.lopez@gmail.com',
-                'correo_secundario' => 'usss030322@ugb.edu.sv',
-                'telefono' => '2244-5566',
-                'celular' => '7890-1234',
-                'es_estudiante_activo' => true,
-                'created_at' => now(),
-                'updated_at' => now()
-            ],
-            [
-                'codigo_estudiante' => 'USSS040423',
-                'nombres' => 'Gabriela',
-                'apellidos' => 'Fernández',
-                'genero' => 'Femenino',
-                'estado_civil' => 'Soltera',
-                'dui' => '06045678-4',
-                'direccion' => 'Colonia Escalón, San Salvador',
-                'fecha_nacimiento' => '2005-01-30',
-                'departamento_nacimiento' => 'SAN SALVADOR',
-                'municipio_nacimiento' => 'SAN SALVADOR',
-                'pais' => 'EL SALVADOR',
-                'correo_principal' => 'gaby.fer@gmail.com',
-                'correo_secundario' => 'usss040423@ugb.edu.sv',
-                'telefono' => '2255-6677',
-                'celular' => '7531-9753',
-                'es_estudiante_activo' => true,
-                'created_at' => now(),
-                'updated_at' => now()
-            ],
-            [
-                'codigo_estudiante' => 'USSS050524',
-                'nombres' => 'Luis',
-                'apellidos' => 'Rodríguez',
-                'genero' => 'Masculino',
-                'estado_civil' => 'Soltero',
-                'dui' => '06056789-5',
-                'direccion' => 'Barrio El Calvario, San Miguel',
-                'fecha_nacimiento' => '2004-09-18',
-                'departamento_nacimiento' => 'SAN MIGUEL',
-                'municipio_nacimiento' => 'SAN MIGUEL',
-                'pais' => 'EL SALVADOR',
-                'correo_principal' => 'luis.rod@gmail.com',
-                'correo_secundario' => 'usss050524@ugb.edu.sv',
-                'telefono' => '2661-2222',
-                'celular' => '7182-9304',
-                'es_estudiante_activo' => true,
-                'created_at' => now(),
-                'updated_at' => now()
-            ]
-        ]);
+                'updated_at' => now(),
+            ];
+        }
+        DB::table('estudiantes')->insert($estudiantes);
 
         // Contraseña segura parametrizada o generada en memoria (CWE-259)
         $claveSeeder = env('SEEDER_DEFAULT_PASSWORD') ?: \Illuminate\Support\Str::random(24);
         $passwordHashGenerado = Hash::make($claveSeeder);
 
-        // 2. Personal Administrativo (Supervisores y Vicedecano)
+        // 2. Personal Administrativo de prueba (Supervisores y Vicedecano)
         $supervisorId = DB::table('personal_administrativo')->insertGetId([
-            'nombres' => 'Ing. Carlos',
-            'apellidos' => 'Ramírez',
+            'nombres' => 'Supervisor Demo',
+            'apellidos' => 'Prueba',
             'correo_institucional' => 'supervisor@ugb.edu.sv',
             'password' => $passwordHashGenerado,
             'cargo' => 'supervisor',
         ]);
 
         DB::table('personal_administrativo')->insert([
-            'nombres' => 'Dr. Roberto',
-            'apellidos' => 'Méndez',
+            'nombres' => 'Vicedecano Demo',
+            'apellidos' => 'Prueba',
             'correo_institucional' => 'vicedecano@ugb.edu.sv',
             'password' => $passwordHashGenerado,
             'cargo' => 'vice_decano',
         ]);
 
-        // 3. Usuarios de sistema (login)
+        // 3. Usuarios de sistema de prueba (login)
         $pasante1Id = DB::table('usuarios')->insertGetId([
-            'nombres' => 'Emerson',
-            'apellidos' => 'Chavarria',
-            'correo_institucional' => 'usss027724@ugb.edu.sv',
+            'nombres' => 'Estudiante Demo 02',
+            'apellidos' => 'Apellido Prueba 02',
+            'correo_institucional' => 'test000002@ugb.edu.sv',
             'password' => $passwordHashGenerado,
             'rol' => 'pasante',
-            'estado' => 'activo'
+            'estado' => 'activo',
         ]);
 
         $pasante2Id = DB::table('usuarios')->insertGetId([
-            'nombres' => 'Ana',
-            'apellidos' => 'Martínez',
-            'correo_institucional' => 'usm123456@ugb.edu.sv',
+            'nombres' => 'Estudiante Demo 03',
+            'apellidos' => 'Apellido Prueba 03',
+            'correo_institucional' => 'test000003@ugb.edu.sv',
             'password' => $passwordHashGenerado,
             'rol' => 'pasante',
-            'estado' => 'activo'
+            'estado' => 'activo',
         ]);
 
         DB::table('usuarios')->insertGetId([
-            'nombres' => 'Ing. Carlos',
-            'apellidos' => 'Ramírez',
+            'nombres' => 'Supervisor Demo',
+            'apellidos' => 'Prueba',
             'correo_institucional' => 'supervisor@ugb.edu.sv',
             'password' => $passwordHashGenerado,
             'rol' => 'supervisor',
-            'estado' => 'activo'
+            'estado' => 'activo',
         ]);
 
         DB::table('usuarios')->insertGetId([
-            'nombres' => 'Dr. Roberto',
-            'apellidos' => 'Méndez',
+            'nombres' => 'Vicedecano Demo',
+            'apellidos' => 'Prueba',
             'correo_institucional' => 'vicedecano@ugb.edu.sv',
             'password' => $passwordHashGenerado,
             'rol' => 'vice_decano',
-            'estado' => 'activo'
+            'estado' => 'activo',
         ]);
 
         // 4. Perfiles de Pasantes
@@ -256,7 +118,7 @@ class DatabaseSeeder extends Seeder
             'supervisor_id' => $supervisorId,
             'horas_aprobadas' => 0.00,
             'created_at' => now(),
-            'updated_at' => now()
+            'updated_at' => now(),
         ]);
 
         DB::table('pasantes')->insert([
@@ -272,7 +134,7 @@ class DatabaseSeeder extends Seeder
             'supervisor_id' => $supervisorId,
             'horas_aprobadas' => 0.00,
             'created_at' => now(),
-            'updated_at' => now()
+            'updated_at' => now(),
         ]);
 
         // 5. Vacantes
@@ -281,7 +143,7 @@ class DatabaseSeeder extends Seeder
             ['empresa' => 'DesignStudio', 'area' => 'diseño', 'descripcion' => 'Diseñador UI/UX para aplicaciones móviles', 'estado' => 'activa'],
             ['empresa' => 'CloudNet', 'area' => 'infraestructura', 'descripcion' => 'Administrador de servidores Linux', 'estado' => 'activa'],
             ['empresa' => 'SecureTech', 'area' => 'seguridad', 'descripcion' => 'Analista de seguridad informática Jr.', 'estado' => 'activa'],
-            ['empresa' => 'DataFlow', 'area' => 'desarrollo', 'descripcion' => 'Desarrollador Backend - Node.js/Python', 'estado' => 'activa']
+            ['empresa' => 'DataFlow', 'area' => 'desarrollo', 'descripcion' => 'Desarrollador Backend - Node.js/Python', 'estado' => 'activa'],
         ]);
     }
 }

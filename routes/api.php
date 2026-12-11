@@ -1,16 +1,18 @@
 <?php
 
-use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\AuthController;
-use App\Http\Controllers\RecuperacionPasswordController;
-use App\Http\Controllers\PasantiaController;
 use App\Http\Controllers\CvController;
-use App\Http\Controllers\ReporteController;
+use App\Http\Controllers\FotoPerfilController;
 use App\Http\Controllers\HistorialProgresoController;
-use App\Http\Controllers\NotificacionController;
 use App\Http\Controllers\InformeFinalController;
+use App\Http\Controllers\NotificacionController;
+use App\Http\Controllers\PasantiaController;
 use App\Http\Controllers\PortafolioController;
-use App\Support\SafeFileResolver;
+use App\Http\Controllers\RecuperacionPasswordController;
+use App\Http\Controllers\ReporteController;
+use App\Http\Controllers\ServirArchivosController;
+use App\Http\Controllers\SupervisionController;
+use Illuminate\Support\Facades\Route;
 
 /*
 |--------------------------------------------------------------------------
@@ -23,30 +25,40 @@ use App\Support\SafeFileResolver;
 */
 
 Route::prefix('auth')->group(function () {
-    // Registro de usuarios comprobando padrón de estudiantes
-    Route::post('/registro', [AuthController::class, 'registro'])->name('api.auth.registro');
+    // Registro de usuarios comprobando padrón de estudiantes y personal activo
+    Route::post('/registro', [AuthController::class, 'registro'])
+        ->name('api.auth.registro');
 
     // Verificación preliminar de correo institucional
-    Route::post('/verificar-correo', [AuthController::class, 'verificarCorreo'])->name('api.auth.verificar_correo');
+    Route::post('/verificar-correo', [AuthController::class, 'verificarCorreo'])
+        ->middleware('throttle:auth-verificar-correo')
+        ->name('api.auth.verificar_correo');
 
-    // Inicio de sesión con protección contra enumeración de usuarios
-    Route::post('/login', [AuthController::class, 'login'])->name('api.auth.login');
+    // Inicio de sesión con protección contra enumeración y fuerza bruta
+    Route::post('/login', [AuthController::class, 'login'])
+        ->middleware('throttle:auth-login')
+        ->name('api.auth.login');
 
     // Verificación preliminar de correo para recuperación
-    Route::post('/verificar-correo-recuperacion', [RecuperacionPasswordController::class, 'verificarCorreoRecuperacion'])->name('api.auth.verificar_correo_recuperacion');
+    Route::post('/verificar-correo-recuperacion', [RecuperacionPasswordController::class, 'verificarCorreoRecuperacion'])
+        ->middleware('throttle:auth-verificar-correo')
+        ->name('api.auth.verificar_correo_recuperacion');
 
-    // Recuperación de contraseña: envío de código vía Brevo SMTP
-    Route::post('/enviar-codigo', [RecuperacionPasswordController::class, 'enviarCodigo'])->name('api.auth.enviar_codigo');
+    // Recuperación de contraseña: envío de código
+    Route::post('/enviar-codigo', [RecuperacionPasswordController::class, 'enviarCodigo'])
+        ->middleware('throttle:auth-enviar-codigo')
+        ->name('api.auth.enviar_codigo');
 
     // Recuperación de contraseña: comprobación del código de 6 dígitos
-    Route::post('/verificar-codigo', [RecuperacionPasswordController::class, 'verificarCodigo'])->name('api.auth.verificar_codigo');
+    Route::post('/verificar-codigo', [RecuperacionPasswordController::class, 'verificarCodigo'])
+        ->middleware('throttle:auth-codigo-accion')
+        ->name('api.auth.verificar_codigo');
 
     // Recuperación de contraseña: cambio seguro de contraseña
-    Route::post('/recuperar', [RecuperacionPasswordController::class, 'recuperar'])->name('api.auth.recuperar');
+    Route::post('/recuperar', [RecuperacionPasswordController::class, 'recuperar'])
+        ->middleware('throttle:auth-codigo-accion')
+        ->name('api.auth.recuperar');
 });
-
-// Conteo rápido de notificaciones no leídas (soporta JWT o query params)
-Route::get('/notificaciones/contador', [NotificacionController::class, 'contador'])->name('api.notificaciones.contador');
 
 // Rutas protegidas mediante autenticación JWT
 Route::middleware('jwt.auth')->group(function () {
@@ -55,6 +67,17 @@ Route::middleware('jwt.auth')->group(function () {
 
     // Rutas de Pasantías
     Route::get('/pasante/estado', [PasantiaController::class, 'obtenerEstado'])->name('api.pasante.estado');
+
+    // Foto de perfil de usuario (almacenada en PostgreSQL / tabla fotos_perfil)
+    Route::prefix('perfil/foto')->group(function () {
+        Route::post('/', [FotoPerfilController::class, 'store'])
+            ->middleware('throttle:perfil-foto-subida')
+            ->name('api.perfil.foto.store');
+        Route::delete('/', [FotoPerfilController::class, 'destroy'])
+            ->name('api.perfil.foto.destroy');
+        Route::get('/{userId}', [FotoPerfilController::class, 'show'])
+            ->name('api.perfil.foto.show');
+    });
 
     // Rutas del Módulo de Portafolio
     Route::prefix('portafolio')->group(function () {
@@ -112,9 +135,37 @@ Route::middleware('jwt.auth')->group(function () {
         Route::delete('/{id}', [InformeFinalController::class, 'destroy'])->name('api.informes_finales.destroy');
         Route::patch('/{id}/estado', [InformeFinalController::class, 'cambiarEstado'])->name('api.informes_finales.cambiar_estado');
     });
+
+    // Rutas del Panel de Supervisión y Asignación por Vicedecanato
+    Route::prefix('supervision')->group(function () {
+        Route::get('/resumen', [SupervisionController::class, 'resumen'])->name('api.supervision.resumen');
+        Route::get('/catalogos', [SupervisionController::class, 'catalogos'])->name('api.supervision.catalogos');
+        Route::get('/estudiantes', [SupervisionController::class, 'estudiantes'])->name('api.supervision.estudiantes');
+        Route::get('/estudiantes/{pasanteId}/foto', [SupervisionController::class, 'fotoEstudiante'])->name('api.supervision.estudiantes.foto');
+        Route::get('/estudiantes/{pasanteId}', [SupervisionController::class, 'mostrarEstudiante'])->name('api.supervision.estudiantes.show');
+        Route::patch('/estudiantes/{pasanteId}/estado', [SupervisionController::class, 'actualizarEstadoPasante'])->name('api.supervision.estudiantes.estado');
+        Route::get('/progreso', [SupervisionController::class, 'progreso'])->name('api.supervision.progreso');
+        Route::get('/reportes', [SupervisionController::class, 'reportes'])->name('api.supervision.reportes');
+        Route::patch('/reportes/{id}/estado', [SupervisionController::class, 'cambiarEstadoReporte'])->name('api.supervision.reportes.estado');
+        Route::patch('/informes-finales/{id}/estado', [SupervisionController::class, 'cambiarEstadoInformeFinal'])->name('api.supervision.informes_finales.estado');
+        Route::get('/supervisores', [SupervisionController::class, 'supervisores'])->name('api.supervision.supervisores');
+        Route::get('/empresas', [SupervisionController::class, 'empresas'])->name('api.supervision.empresas');
+        Route::get('/pasantes-asignacion', [SupervisionController::class, 'pasantesParaAsignacion'])->name('api.supervision.pasantes_asignacion');
+        Route::post('/asignar', [SupervisionController::class, 'asignar'])->name('api.supervision.asignar');
+        Route::patch('/asignaciones/{pasanteId}', [SupervisionController::class, 'actualizarAsignacion'])->name('api.supervision.asignaciones.update');
+        Route::delete('/asignaciones/{pasanteId}', [SupervisionController::class, 'desasignar'])->name('api.supervision.desasignar');
+    });
 });
 
 // Serving storage files cleanly via API with strict path traversal, extension and directory isolation
-Route::get('/storage/{path}', function ($path) {
-    return SafeFileResolver::serveStorage($path);
-})->where('path', '[A-Za-z0-9._\-/]+');
+Route::get('/storage/{path}', [ServirArchivosController::class, 'storage'])
+    ->where('path', '[A-Za-z0-9._\-/]+');
+
+// Healthcheck endpoint para Render y monitoreo
+Route::get('/health', function () {
+    return response()->json([
+        'status' => 'ok',
+        'timestamp' => now()->toISOString(),
+        'app' => config('app.name'),
+    ]);
+});

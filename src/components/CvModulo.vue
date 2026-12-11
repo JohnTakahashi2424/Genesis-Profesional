@@ -8,6 +8,8 @@ import DOMPurify from 'dompurify'
 import { logger } from '../utils/logger'
 import html2canvas from 'html2canvas'
 import { subirImagenBase64 } from '../services/firebase'
+import { normalizarUrlFoto, sanitizarUrlSegura, abrirUrlSegura } from '../utils/url'
+import { mostrarAviso } from '../utils/avisos'
 
 const props = defineProps({
   cvInicial: {
@@ -49,15 +51,11 @@ const formatTexto = (val) => {
   return String(val)
 }
 
-const normalizarUrlFoto = (url) => {
-  if (!url) return ''
-  if (url.startsWith('data:') || url.startsWith('http://') || url.startsWith('https://')) return url
-  if (url.startsWith('/api/storage/')) return url
-  if (url.startsWith('api/storage/')) return '/' + url
-  if (url.startsWith('/storage/')) return '/api' + url
-  if (url.startsWith('storage/')) return '/api/' + url
-  if (url.startsWith('/')) return url
-  return '/api/storage/' + url
+const handleImgError = () => {
+  imgErrorWizard.value = true
+  if (formCv.value.perfil.fotoUrl && !formCv.value.perfil.fotoUrl.startsWith('data:')) {
+    formCv.value.perfil.fotoUrl = ''
+  }
 }
 
 // Formulario del CV (inicia limpio para usar placeholders)
@@ -208,7 +206,7 @@ const handleSubirFoto = (evento) => {
   const archivo = evento.target.files[0]
   if (!archivo) return
   if (!archivo.type.startsWith('image/')) {
-    alert('Por favor seleccione una imagen válida.')
+    mostrarAviso('Por favor seleccione una imagen válida.')
     return
   }
   const reader = new FileReader()
@@ -365,7 +363,7 @@ const buildCvHtml = () => {
   const data = formCv.value
   const color = data.diseno.color || '#010C67'
   const fuente = data.diseno.fuente || 'Montserrat'
-  const fotoUrl = data.perfil.fotoUrl || ''
+  const fotoUrl = (!imgErrorWizard.value && data.perfil.fotoUrl) ? normalizarUrlFoto(data.perfil.fotoUrl) : ''
 
   const fotoHtml = fotoUrl
     ? `<img src="${fotoUrl}" style="width:100%;height:100%;object-fit:cover;border-radius:50%;" crossorigin="anonymous" />`
@@ -421,6 +419,52 @@ const buildCvHtml = () => {
   </div>`
 }
 
+// Generador fallback directo de PDF con jsPDF para garantizar exportación y guardado sin fallos
+const generarPdfFallback = () => {
+  const doc = new jsPDF('p', 'mm', 'a4')
+  const data = formCv.value
+  doc.setFont('helvetica', 'bold')
+  doc.setFontSize(18)
+  doc.text(data.perfil.nombre || 'Currículum Vitae', 20, 25)
+  doc.setFont('helvetica', 'normal')
+  doc.setFontSize(10)
+  if (data.perfil.educacion) doc.text(data.perfil.educacion, 20, 32)
+  doc.text(`Email: ${data.perfil.email || ''} | Teléfono: ${data.perfil.telefono || ''}`, 20, 39)
+  if (data.perfil.direccion) doc.text(`Dirección: ${data.perfil.direccion}`, 20, 46)
+
+  let y = 56
+  if (data.perfil.sobreMi) {
+    doc.setFont('helvetica', 'bold')
+    doc.text('Sobre mí:', 20, y)
+    y += 6
+    doc.setFont('helvetica', 'normal')
+    const lines = doc.splitTextToSize(data.perfil.sobreMi, 170)
+    doc.text(lines, 20, y)
+    y += (lines.length * 5) + 6
+  }
+
+  if (data.objetivos.conocimientos) {
+    doc.setFont('helvetica', 'bold')
+    doc.text('Conocimientos:', 20, y)
+    y += 6
+    doc.setFont('helvetica', 'normal')
+    const lines = doc.splitTextToSize(data.objetivos.conocimientos, 170)
+    doc.text(lines, 20, y)
+    y += (lines.length * 5) + 6
+  }
+
+  if (data.objetivos.objetivo) {
+    doc.setFont('helvetica', 'bold')
+    doc.text('Mi objetivo:', 20, y)
+    y += 6
+    doc.setFont('helvetica', 'normal')
+    const lines = doc.splitTextToSize(data.objetivos.objetivo, 170)
+    doc.text(lines, 20, y)
+  }
+
+  return doc
+}
+
 // Generar PDF capturando el elemento con alta fidelidad y máxima velocidad
 const generarPdfDoc = async () => {
   const previewEl = document.getElementById('cv-card-preview')
@@ -437,7 +481,7 @@ const generarPdfDoc = async () => {
       background: '#fff',
       zIndex: '-1'
     })
-    const cleanString = DOMPurify.sanitize(buildCvHtml())
+    const cleanString = DOMPurify.sanitize(buildCvHtml(), { USE_PROFILES: { html: true } })
     const parser = new DOMParser()
     const parsedDoc = parser.parseFromString(cleanString, 'text/html')
     if (parsedDoc.body.firstElementChild) {
@@ -451,7 +495,7 @@ const generarPdfDoc = async () => {
     const canvas = await html2canvas(targetEl, {
       scale: 1.2,
       useCORS: true,
-      allowTaint: true,
+      allowTaint: false,
       logging: false,
       backgroundColor: '#ffffff'
     })
@@ -472,7 +516,8 @@ const generarPdfDoc = async () => {
     if (container && document.body.contains(container)) {
       document.body.removeChild(container)
     }
-    throw err
+    logger.warn('Error capturando canvas de CV, usando generador directo jsPDF:', err)
+    return generarPdfFallback()
   }
 }
 
@@ -484,7 +529,7 @@ const descargarPdfDirecto = async () => {
     doc.save(nombre)
   } catch (err) {
     logger.error('Error al descargar PDF:', err)
-    alert('Ocurrió un error al generar el archivo PDF. Intente nuevamente.')
+    mostrarAviso('Ocurrió un error al generar el archivo PDF. Intente nuevamente.')
   }
 }
 
@@ -502,78 +547,84 @@ const imprimirCvDirecto = async () => {
   iframe.style.border = '0'
   document.body.appendChild(iframe)
 
-  const headStyles = Array.from(document.querySelectorAll('link[rel="stylesheet"], style'))
-    .map(el => el.outerHTML)
-    .join('\n')
-
-  const doc = iframe.contentWindow.document
-  doc.open()
-  doc.write(`
-    <!DOCTYPE html>
-    <html>
-    <head>
-      <meta charset="utf-8">
-      <title>&zwnj;</title>
-      ${headStyles}
-      <style>
-        @page {
-          size: A4 portrait;
-          margin: 0;
-        }
-        * {
-          box-sizing: border-box;
-          margin: 0;
-          padding: 0;
-        }
-        html, body {
-          margin: 0 !important;
-          padding: 0 !important;
-          background: #ffffff !important;
-          width: 210mm !important;
-          height: 297mm !important;
-          max-height: 297mm !important;
-          overflow: hidden !important;
-          -webkit-print-color-adjust: exact !important;
-          print-color-adjust: exact !important;
-        }
-        .print-page-wrapper {
-          padding: 10mm !important;
-          width: 210mm !important;
-          height: 297mm !important;
-          max-height: 297mm !important;
-          box-sizing: border-box !important;
-          background: #ffffff !important;
-          overflow: hidden !important;
-          page-break-after: avoid !important;
-          page-break-inside: avoid !important;
-          break-inside: avoid !important;
-        }
-        .cv-card-print {
-          width: 100% !important;
-          max-height: 277mm !important;
-          background: #ffffff !important;
-          border: 1px solid #d1d5db !important;
-          border-radius: 8px !important;
-          overflow: hidden !important;
-          box-shadow: none !important;
-          page-break-inside: avoid !important;
-          break-inside: avoid !important;
-        }
-      </style>
-    </head>
-    <body>
-      <div class="print-page-wrapper">
-        <div class="cv-card-print"></div>
-      </div>
-    </body>
-    </html>
-  `)
-  doc.close()
-
-  const printTarget = doc.querySelector('.cv-card-print')
-  if (printTarget && previewEl) {
-    printTarget.appendChild(previewEl.cloneNode(true))
+  const doc = iframe.contentDocument || iframe.contentWindow.document
+  let head = doc.head
+  let body = doc.body
+  if (!head) {
+    head = doc.createElement('head')
+    doc.documentElement.appendChild(head)
   }
+  if (!body) {
+    body = doc.createElement('body')
+    doc.documentElement.appendChild(body)
+  }
+
+  const meta = doc.createElement('meta')
+  meta.setAttribute('charset', 'utf-8')
+  const title = doc.createElement('title')
+  title.textContent = '\u200c'
+  head.replaceChildren(meta, title)
+
+  // Clonar hojas de estilo de la aplicación mediante API DOM (sin doc.write ni outerHTML)
+  document.querySelectorAll('link[rel="stylesheet"], style').forEach((el) => {
+    head.appendChild(doc.importNode(el, true))
+  })
+
+  const printStyle = doc.createElement('style')
+  printStyle.textContent = `
+    @page {
+      size: A4 portrait;
+      margin: 0;
+    }
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    html, body {
+      margin: 0 !important;
+      padding: 0 !important;
+      background: #ffffff !important;
+      width: 210mm !important;
+      height: 297mm !important;
+      max-height: 297mm !important;
+      overflow: hidden !important;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+    .print-page-wrapper {
+      padding: 10mm !important;
+      width: 210mm !important;
+      height: 297mm !important;
+      max-height: 297mm !important;
+      box-sizing: border-box !important;
+      background: #ffffff !important;
+      overflow: hidden !important;
+      page-break-after: avoid !important;
+      page-break-inside: avoid !important;
+      break-inside: avoid !important;
+    }
+    .cv-card-print {
+      width: 100% !important;
+      max-height: 277mm !important;
+      background: #ffffff !important;
+      border: 1px solid #d1d5db !important;
+      border-radius: 8px !important;
+      overflow: hidden !important;
+      box-shadow: none !important;
+      page-break-inside: avoid !important;
+      break-inside: avoid !important;
+    }
+  `
+  head.appendChild(printStyle)
+
+  const wrapper = doc.createElement('div')
+  wrapper.className = 'print-page-wrapper'
+  const printTarget = doc.createElement('div')
+  printTarget.className = 'cv-card-print'
+  printTarget.appendChild(doc.importNode(previewEl, true))
+  wrapper.appendChild(printTarget)
+  body.replaceChildren(wrapper)
 
   // Esperar a que las imágenes en el iframe carguen
   const imgs = Array.from(doc.querySelectorAll('img'))
@@ -601,38 +652,22 @@ const guardarCvFinal = async () => {
 
   try {
     const u = authStorage.getUser()
-    const usuarioId = usuario.value.id || usuario.value.user_id || u.id || 1
+    const usuarioId = usuario.value?.id || usuario.value?.user_id || u?.id || 1
 
-    // Subida opcional ultra-rápida (con límite para no congelar la UI)
-    const subirFotoPromise = (async () => {
-      if (formCv.value.perfil.fotoUrl && formCv.value.perfil.fotoUrl.startsWith('data:')) {
-        try {
-          const timeout = new Promise(resolve => setTimeout(resolve, 800))
-          const rutaFirebase = `cv_fotos/${usuarioId}/foto_${Date.now()}.jpg`
-          const urlCloud = await Promise.race([
-            subirImagenBase64(formCv.value.perfil.fotoUrl, rutaFirebase),
-            timeout
-          ])
-          if (urlCloud && typeof urlCloud === 'string' && !urlCloud.startsWith('data:')) {
-            formCv.value.perfil.fotoUrl = urlCloud
-          }
-        } catch (fbErr) {
-          logger.warn('Subida cloud omitida por timeout:', fbErr)
-        }
-      }
-    })()
-
-    const [doc] = await Promise.all([
-      generarPdfDoc(),
-      subirFotoPromise
-    ])
-
-    const pdfBase64 = doc.output('datauristring')
+    let pdfBase64 = null
+    try {
+      const doc = await generarPdfDoc()
+      pdfBase64 = doc.output('datauristring')
+    } catch (pdfErr) {
+      logger.warn('Error al generar PDF en guardarCvFinal:', pdfErr)
+      const fallbackDoc = generarPdfFallback()
+      pdfBase64 = fallbackDoc.output('datauristring')
+    }
 
     const payload = {
       usuario_id: usuarioId,
       pdf_base64: pdfBase64,
-      titulo_cv: formCv.value.tituloCv,
+      titulo_cv: formCv.value.tituloCv || 'Mi CV',
       cv_id: formCv.value.id,
       perfil: formCv.value.perfil,
       objetivos: formCv.value.objetivos,
@@ -659,7 +694,15 @@ const guardarCvFinal = async () => {
       emit('volver')
     }
   } catch (err) {
-    mensajeError.value = err.response?.data?.mensaje || 'Error al guardar el CV'
+    logger.error('Error al guardar CV:', err)
+    const backendMsg = err.response?.data?.mensaje
+    const backendErrors = err.response?.data?.errores
+    if (backendErrors && typeof backendErrors === 'object') {
+      const primerError = Object.values(backendErrors).flat()[0]
+      mensajeError.value = primerError || backendMsg || 'Error al guardar el CV'
+    } else {
+      mensajeError.value = backendMsg || err.message || 'Error al guardar el CV. Por favor verifique los datos o su conexión.'
+    }
   } finally {
     cargandoGuardar.value = false
   }
@@ -672,7 +715,7 @@ const eliminarCv = async (cvId) => {
     await axios.delete(`/api/cv/eliminar/${cvId}`, { headers: getAuthHeaders() })
     await cargarCvs()
   } catch (err) {
-    alert('No se pudo eliminar el CV.')
+    mostrarAviso('No se pudo eliminar el CV.')
   }
 }
 </script>
@@ -752,17 +795,17 @@ const eliminarCv = async (cvId) => {
         </div>
 
         <div class="mt-5 pt-3 border-t border-gray-100 flex items-center justify-between gap-2">
-          <a
-            v-if="cv.url_publica"
-            :href="normalizarUrlFoto(cv.url_publica)"
-            target="_blank" rel="noopener noreferrer"
+          <button
+            v-if="sanitizarUrlSegura(cv.url_publica, { normalizarStorage: true })"
+            type="button"
+            @click="abrirUrlSegura(cv.url_publica, { normalizarStorage: true })"
             class="text-[#00589B] text-xs font-semibold hover:underline flex items-center gap-1 cursor-pointer"
           >
             <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
               <path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
             </svg>
             <span>Ver PDF</span>
-          </a>
+          </button>
           <button
             @click="eliminarCv(cv.id)"
             class="text-red-600 hover:text-red-800 text-xs font-medium cursor-pointer"
@@ -836,6 +879,10 @@ const eliminarCv = async (cvId) => {
             </p>
           </div>
 
+          <div v-if="mensajeError" class="mb-4 bg-rose-50 border border-rose-200 text-rose-700 px-4 py-2.5 rounded-xl text-xs flex items-center justify-between gap-2 shadow-2xs">
+            <span class="font-medium">{{ mensajeError }}</span>
+            <button @click="mensajeError = ''" class="font-bold text-rose-500 hover:text-rose-700 cursor-pointer">✕</button>
+          </div>
 
           <div class="flex items-center justify-between pt-2">
             <button 
@@ -889,6 +936,31 @@ const eliminarCv = async (cvId) => {
             Vista previa
           </h2>
 
+          <!-- Alerta de Error en Vista Previa -->
+          <div v-if="mensajeError" class="mx-auto max-w-2xl bg-rose-50 border border-rose-300 text-rose-800 px-4 py-3 rounded-xl flex items-center justify-between gap-3 text-xs sm:text-sm shadow-xs animate-fade-in">
+            <div class="flex items-center gap-2">
+              <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-rose-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="10"></circle>
+                <line x1="12" y1="8" x2="12" y2="12"></line>
+                <line x1="12" y1="16" x2="12.01" y2="16"></line>
+              </svg>
+              <span class="font-medium">{{ mensajeError }}</span>
+            </div>
+            <button @click="mensajeError = ''" class="text-rose-500 hover:text-rose-700 font-bold p-1 cursor-pointer">✕</button>
+          </div>
+
+          <!-- Alerta de Éxito en Vista Previa -->
+          <div v-if="mensajeExito" class="mx-auto max-w-2xl bg-emerald-50 border border-emerald-300 text-emerald-800 px-4 py-3 rounded-xl flex items-center justify-between gap-3 text-xs sm:text-sm shadow-xs animate-fade-in">
+            <div class="flex items-center gap-2">
+              <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-emerald-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="10"></circle>
+                <path d="M9 12l2 2 4-4"></path>
+              </svg>
+              <span class="font-medium">{{ mensajeExito }}</span>
+            </div>
+            <button @click="mensajeExito = ''" class="text-emerald-500 hover:text-emerald-700 font-bold p-1 cursor-pointer">✕</button>
+          </div>
+
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
             <!-- Plantilla CV Renderizada (Lado Izquierdo) Fiel a Diseño Figma -->
             <div id="cv-card-preview" class="cv-card-printable lg:col-span-8 bg-white border border-gray-300 rounded-lg shadow-sm overflow-hidden text-left text-xs font-sans">
@@ -899,7 +971,7 @@ const eliminarCv = async (cvId) => {
               <div class="px-6 pt-0 pb-3 flex items-center gap-5 -mt-6">
                 <!-- Foto circular con borde blanco solapada a la barra de color -->
                 <div class="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-white border-2 border-white flex items-center justify-center overflow-hidden shrink-0 shadow-md">
-                  <img v-if="formCv.perfil.fotoUrl && !imgErrorWizard" :src="formCv.perfil.fotoUrl" @error="imgErrorWizard = true" class="w-full h-full object-cover" />
+                  <img v-if="formCv.perfil.fotoUrl && !imgErrorWizard" :src="formCv.perfil.fotoUrl" @error="handleImgError" class="w-full h-full object-cover" />
                   <span v-else class="text-3xl text-gray-400">👤</span>
                 </div>
                 <!-- Nombre y carrera en negro/oscuro -->
@@ -1092,13 +1164,17 @@ const eliminarCv = async (cvId) => {
               <button
                 @click="guardarCvFinal"
                 :disabled="cargandoGuardar"
-                class="w-[110px] h-[34px] rounded-[6px] bg-[#010C67] hover:bg-[#00083D] text-white text-xs font-serif font-medium transition-all shadow-xs flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 shrink-0"
+                class="w-[110px] h-[34px] rounded-[6px] bg-[#010C67] hover:bg-[#00083D] text-white text-xs font-serif font-medium transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 shrink-0"
                 style="font-family: 'Lora', Georgia, serif;"
               >
-                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 22 22" fill="none" class="shrink-0 text-white">
+                <svg v-if="cargandoGuardar" class="animate-spin w-3.5 h-3.5 text-white shrink-0" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                  <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                  <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+                </svg>
+                <svg v-else xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 22 22" fill="none" class="shrink-0 text-white">
                   <path d="M4.58333 19.25H17.4167C17.9029 19.25 18.3692 19.0569 18.713 18.713C19.0568 18.3692 19.25 17.9029 19.25 17.4167V7.33335C19.2507 7.21271 19.2276 7.09312 19.182 6.98143C19.1363 6.86975 19.0691 6.76817 18.9842 6.68252L15.3175 3.01585C15.2318 2.93089 15.1303 2.86368 15.0186 2.81806C14.9069 2.77244 14.7873 2.74932 14.6667 2.75002H4.58333C4.0971 2.75002 3.63079 2.94317 3.28699 3.28699C2.94315 3.6308 2.75 4.09712 2.75 4.58335V17.4167C2.75 17.9029 2.94315 18.3692 3.28697 18.713C3.63079 19.0569 4.0971 19.25 4.58333 19.25ZM13.75 17.4167H8.25V12.8333H13.75V17.4167ZM11.9167 6.41668H10.0833V4.58335H11.9167V6.41668ZM4.58333 4.58335H6.41667V8.25002H13.75V4.58335H14.2908L17.4167 7.70918V17.4167H15.5833V12.8333C15.5833 12.3471 15.3902 11.8808 15.0464 11.537C14.7025 11.1932 14.2362 11 13.75 11H8.25C7.76377 11 7.29745 11.1932 6.95364 11.537C6.60982 11.8808 6.41667 12.3471 6.41667 12.8333V17.4167H4.58333V4.58335Z" fill="currentColor"/>
                 </svg>
-                <span>Guardar</span>
+                <span>{{ cargandoGuardar ? 'Guardando...' : 'Guardar' }}</span>
               </button>
 
               <!-- Descargar CV -->
@@ -1206,6 +1282,19 @@ const eliminarCv = async (cvId) => {
           </div>
         </div>
 
+        <!-- Mensaje de Error en el Wizard (Pasos 1 a 4) -->
+        <div v-if="mensajeError" class="mx-6 sm:mx-8 mt-3 bg-rose-50 border border-rose-300 text-rose-800 px-4 py-2.5 rounded-xl text-xs flex items-center justify-between gap-2 shadow-2xs animate-fade-in">
+          <div class="flex items-center gap-2">
+            <svg class="w-4 h-4 text-rose-600 shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="10"></circle>
+              <line x1="12" y1="8" x2="12" y2="12"></line>
+              <line x1="12" y1="16" x2="12.01" y2="16"></line>
+            </svg>
+            <span class="font-medium">{{ mensajeError }}</span>
+          </div>
+          <button @click="mensajeError = ''" class="text-rose-500 hover:text-rose-700 font-bold p-1 cursor-pointer">✕</button>
+        </div>
+
         <!-- Contenido principal del Paso -->
         <div class="p-6 sm:p-8 overflow-y-auto flex-1 text-left">
 
@@ -1297,7 +1386,7 @@ const eliminarCv = async (cvId) => {
               <label for="cv-subir-foto-input" class="relative cursor-pointer group flex flex-col items-start gap-1">
                 <input id="cv-subir-foto-input" type="file" accept="image/*" class="hidden" @change="handleSubirFoto" />
                 <div class="relative w-[100px] h-[100px] rounded-full bg-gray-100 border-2 border-gray-300 flex items-center justify-center overflow-hidden shrink-0 shadow-sm">
-                  <img v-if="formCv.perfil.fotoUrl && !imgErrorWizard" :src="formCv.perfil.fotoUrl" @error="imgErrorWizard = true" class="w-full h-full object-cover" />
+                  <img v-if="formCv.perfil.fotoUrl && !imgErrorWizard" :src="formCv.perfil.fotoUrl" @error="handleImgError" class="w-full h-full object-cover" />
                   <svg v-else xmlns="http://www.w3.org/2000/svg" viewBox="0 0 95 97" fill="none" class="w-14 h-14 text-gray-700">
                     <path d="M47.2461 0C53.5114 0 59.52 2.35451 63.9502 6.54555C68.3804 10.7366 70.8692 16.4209 70.8692 22.3479C70.8692 28.275 68.3804 33.9592 63.9502 38.1503C59.52 42.3413 53.5114 44.6958 47.2461 44.6958C40.9809 44.6958 34.9723 42.3413 30.5421 38.1503C26.1119 33.9592 23.6231 28.275 23.6231 22.3479C23.6231 16.4209 26.1119 10.7366 30.5421 6.54555C34.9723 2.35451 40.9809 0 47.2461 0ZM47.2461 55.8698C73.3496 55.8698 94.4923 65.8705 94.4923 78.2177L83.4054 88.2347L65.6386 94.5426L44.4171 96.3449L20.2345 91.8392L0 82.8278V78.2177C0 65.8705 21.1426 55.8698 47.2461 55.8698Z" fill="currentColor"/>
                   </svg>

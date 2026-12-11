@@ -1,6 +1,11 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
 import authService from '../services/authService'
+import {
+  diagnosticarCorreoRegistro,
+  evaluarCorreoRegistro,
+  mapearErroresRegistro
+} from '../utils/authForms'
 import { 
   BaseInput, 
   BaseButton, 
@@ -109,48 +114,42 @@ watch(
 
 // Validar correo en tiempo real contra la base de datos (debounced 400ms)
 let debounceTimerCorreo = null
+
+const extraerMensajeErrorCorreoApi = (err) => {
+  const datos = err?.response?.data
+  if (!datos) return ''
+  return datos.mensaje || datos.message || datos.errores?.correo?.[0] || 'Error al verificar el correo.'
+}
+
+const consultarDisponibilidadCorreo = async (correoLimpio) => {
+  try {
+    const res = await authService.verificarCorreo(correoLimpio)
+    errores.value.correo = res?.disponible
+      ? ''
+      : (res?.mensaje || 'El correo institucional no está disponible para registro.')
+  } catch (err) {
+    const msg = extraerMensajeErrorCorreoApi(err)
+    if (msg) errores.value.correo = msg
+  }
+}
+
 watch(() => form.value.correo, (nuevoCorreo) => {
   if (debounceTimerCorreo) clearTimeout(debounceTimerCorreo)
 
-  // Si los campos previos no están válidos, no mostrar errores en correo
-  if (!validarNombre(false) || !validarApellido(false)) {
-    errores.value.correo = ''
-    return
+  const evaluacion = evaluarCorreoRegistro(nuevoCorreo, {
+    nombresValido: validarNombre(false),
+    apellidosValido: validarApellido(false),
+    tocado: tocados.value.correo
+  })
+
+  if (evaluacion.error !== undefined) {
+    errores.value.correo = evaluacion.error
   }
 
-  const correoLimpio = (nuevoCorreo || '').trim().toLowerCase()
-  if (!correoLimpio) {
-    if (tocados.value.correo) errores.value.correo = 'Este campo es requerido'
-    return
-  }
+  if (!evaluacion.debeConsultarApi) return
 
-  const regexEmail = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/
-  if (correoLimpio.length > 254 || !regexEmail.test(correoLimpio)) {
-    if (tocados.value.correo) errores.value.correo = 'Ingrese un correo electrónico válido'
-    return
-  }
-
-  if (!correoLimpio.endsWith('@ugb.edu.sv')) {
-    if (tocados.value.correo) errores.value.correo = 'El correo debe pertenecer al dominio institucional (@ugb.edu.sv)'
-    return
-  }
-
-  errores.value.correo = ''
-
-  debounceTimerCorreo = setTimeout(async () => {
-    try {
-      const res = await authService.verificarCorreo(correoLimpio)
-      if (res && res.disponible) {
-        errores.value.correo = ''
-      } else {
-        errores.value.correo = res?.mensaje || 'El correo institucional no está disponible para registro.'
-      }
-    } catch (err) {
-      if (err.response && err.response.data) {
-        const datos = err.response.data
-        errores.value.correo = datos.mensaje || datos.message || datos.errores?.correo?.[0] || 'Error al verificar el correo.'
-      }
-    }
+  debounceTimerCorreo = setTimeout(() => {
+    consultarDisponibilidadCorreo(evaluacion.correoLimpio)
   }, 400)
 })
 
@@ -208,30 +207,17 @@ const validarCorreoSintaxis = (mostrarError = true) => {
     return false
   }
 
-  const correoNormalizado = form.value.correo.trim().toLowerCase()
-  if (!correoNormalizado) {
-    if (mostrarError) {
-      tocados.value.correo = true
-      errores.value.correo = 'Este campo es requerido'
-    }
-    return false
+  const mensaje = diagnosticarCorreoRegistro(form.value.correo.trim().toLowerCase())
+  if (!mensaje) {
+    errores.value.correo = ''
+    return true
   }
-  if (correoNormalizado.length > 254 || !/^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(correoNormalizado)) {
-    if (mostrarError) {
-      tocados.value.correo = true
-      errores.value.correo = 'Ingrese un correo electrónico válido'
-    }
-    return false
+
+  if (mostrarError) {
+    tocados.value.correo = true
+    errores.value.correo = mensaje
   }
-  if (!correoNormalizado.endsWith('@ugb.edu.sv')) {
-    if (mostrarError) {
-      tocados.value.correo = true
-      errores.value.correo = 'El correo debe pertenecer al dominio institucional (@ugb.edu.sv)'
-    }
-    return false
-  }
-  errores.value.correo = ''
-  return true
+  return false
 }
 
 // Navegación con tecla Enter por campo (Muestra error ÚNICAMENTE en el primer campo inválido)
@@ -303,9 +289,10 @@ const continuarAPaso2 = async () => {
 
   if (!validarPaso1Secuencial()) return
 
+  const correoLimpio = form.value.correo.trim().toLowerCase()
   loading.value = true
   try {
-    const res = await authService.verificarCorreo(form.value.correo.trim().toLowerCase())
+    const res = await authService.verificarCorreo(correoLimpio)
     if (res && res.disponible) {
       errores.value.correo = ''
       estadoFlujo.value = 2
@@ -314,12 +301,8 @@ const continuarAPaso2 = async () => {
       document.getElementById('input-correo')?.focus()
     }
   } catch (err) {
-    if (err.response && err.response.data) {
-      const datos = err.response.data
-      errores.value.correo = datos.mensaje || datos.message || datos.errores?.correo?.[0] || 'Error al verificar el correo.'
-    } else {
-      errores.value.correo = 'No se pudo conectar con el servidor para verificar el correo'
-    }
+    errores.value.correo = extraerMensajeErrorCorreoApi(err)
+      || 'No se pudo conectar con el servidor para verificar el correo'
     document.getElementById('input-correo')?.focus()
   } finally {
     loading.value = false
@@ -374,31 +357,10 @@ const enviarRegistro = async () => {
     estadoFlujo.value = 'exitoso'
     emit('registro-exitoso', respuesta)
   } catch (err) {
-    estadoFlujo.value = 2
-
-    if (err.response && err.response.data) {
-      const datos = err.response.data
-      if (datos.errores) {
-        if (datos.errores.correo) {
-          estadoFlujo.value = 1
-          errores.value.correo = datos.errores.correo[0]
-        }
-        if (datos.errores.nombres) {
-          estadoFlujo.value = 1
-          errores.value.nombres = datos.errores.nombres[0]
-        }
-        if (datos.errores.apellidos) {
-          estadoFlujo.value = 1
-          errores.value.apellidos = datos.errores.apellidos[0]
-        }
-        if (datos.errores.contrasena) {
-          errores.value.contrasena = datos.errores.contrasena[0]
-        }
-      }
-      errorGeneral.value = datos.mensaje || 'No fue posible completar el registro. Intente nuevamente.'
-    } else {
-      errorGeneral.value = 'Error de conexión con el servidor. Intente más tarde.'
-    }
+    const mapeo = mapearErroresRegistro(err)
+    estadoFlujo.value = mapeo.estadoFlujo
+    Object.assign(errores.value, mapeo.erroresPorCampo)
+    errorGeneral.value = mapeo.errorGeneral
   } finally {
     loading.value = false
   }
@@ -436,7 +398,7 @@ const cerrarYIrALogin = () => {
       v-else-if="estadoFlujo === 'exitoso'"
       tipo="exitoso"
       titulo="Creación de cuenta exitosa"
-      subtitulo="Los datos se han validado correctamentre."
+      subtitulo="Los datos se han validado correctamente."
       boton-texto="Aceptar"
       @close="cerrarYIrALogin"
       @confirm="cerrarYIrALogin"

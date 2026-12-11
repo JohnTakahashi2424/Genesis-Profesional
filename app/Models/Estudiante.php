@@ -6,6 +6,11 @@ use Illuminate\Database\Eloquent\Model;
 
 class Estudiante extends Model
 {
+    public const CONDICIONES_VALIDAS = [
+        'estudiante',
+        'egresado',
+    ];
+
     protected $table = 'estudiantes';
 
     public $timestamps = true;
@@ -27,6 +32,7 @@ class Estudiante extends Model
         'telefono',
         'celular',
         'es_estudiante_activo',
+        'condicion',
         'carrera',
     ];
 
@@ -34,6 +40,28 @@ class Estudiante extends Model
         'es_estudiante_activo' => 'boolean',
         'fecha_nacimiento' => 'date',
     ];
+
+    protected static function booted(): void
+    {
+        static::saving(function (self $estudiante): void {
+            if ($estudiante->condicion === null) {
+                return;
+            }
+
+            $limpia = strtolower(trim((string) $estudiante->condicion));
+            if ($limpia === '') {
+                $estudiante->condicion = null;
+
+                return;
+            }
+
+            if (! in_array($limpia, self::CONDICIONES_VALIDAS, true)) {
+                throw new \InvalidArgumentException("Condición académica inválida: {$limpia}. Valores permitidos: estudiante, egresado.");
+            }
+
+            $estudiante->condicion = $limpia;
+        });
+    }
 
     /**
      * Relación con la cuenta de usuario del sistema.

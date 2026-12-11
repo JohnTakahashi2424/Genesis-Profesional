@@ -4,9 +4,11 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use League\Flysystem\FilesystemException;
 use App\Models\CurriculumVitae;
+use App\Models\User;
 use App\Http\Requests\GuardarCvRequest;
 use App\Services\CvStorageService;
 
@@ -17,35 +19,47 @@ class CvController extends Controller
      */
     public function guardar(GuardarCvRequest $request, CvStorageService $storageService)
     {
-        $usuarioId = $request->usuario_id;
+        $authUserId = $this->obtenerUsuarioIdJwt($request);
+        if ($authUserId === null) {
+            return $this->respuestaNoAutenticado('Usuario no autenticado.');
+        }
+
+        if ($request->filled('usuario_id') && (int) $request->usuario_id !== $authUserId) {
+            return $this->respuestaNoAutorizado('No tienes permiso para guardar o modificar el CV de otro usuario.');
+        }
+
+        $usuarioId = $authUserId;
         $cvId = $request->cv_id;
 
-        // Verificar que el usuario existe en la tabla 'usuarios' o 'users'
-        $usuario = null;
-        if (Schema::hasTable('usuarios')) {
-            $usuario = DB::table('usuarios')->where('id', $usuarioId)->first();
-        }
-        if (!$usuario && Schema::hasTable('users')) {
-            $usuario = DB::table('users')->where('id', $usuarioId)->first();
+        // Verificar que el usuario autenticado existe en la tabla 'users'
+        $usuario = User::select(['id', 'nombres'])->find($usuarioId);
+
+        if ($usuario === null) {
+            return response()->json(['mensaje' => 'Usuario no encontrado en la base de datos.'], 404);
         }
 
-        if (!$usuario) {
-            return response()->json(['mensaje' => 'Usuario no encontrado.'], 404);
-        }
+        // Delegar decodificación y almacenamiento del PDF (tolerante si es opcional o vacío)
+        $pdfInfo = [
+            'titulo_cv'      => $request->titulo_cv ?: ('CV_' . ($usuario->nombres ?? 'Usuario')),
+            'nombre_archivo' => null,
+            'ruta_archivo'   => null,
+            'url_publica'    => null,
+        ];
 
-        // Delegar decodificación y almacenamiento del PDF
-        try {
-            $pdfInfo = $storageService->guardarPdf(
-                $usuarioId,
-                $request->pdf_base64,
-                $request->titulo_cv,
-                $usuario->nombres ?? 'Usuario'
-            );
-        } catch (\InvalidArgumentException $e) {
-            return response()->json([
-                'mensaje' => $e->getMessage(),
-                'errores' => ['pdf_base64' => [$e->getMessage()]],
-            ], 422);
+        if (!empty($request->pdf_base64)) {
+            try {
+                $pdfInfo = $storageService->guardarPdf(
+                    $usuarioId,
+                    $request->pdf_base64,
+                    $request->titulo_cv,
+                    $usuario->nombres ?? 'Usuario'
+                );
+            } catch (\InvalidArgumentException $e) {
+                return response()->json([
+                    'mensaje' => $e->getMessage(),
+                    'errores' => ['pdf_base64' => [$e->getMessage()]],
+                ], 422);
+            }
         }
 
         $tituloCv      = $pdfInfo['titulo_cv'];
@@ -53,12 +67,15 @@ class CvController extends Controller
         $ruta          = $pdfInfo['ruta_archivo'];
         $urlPublica    = $pdfInfo['url_publica'];
 
-        // Buscar si el usuario ya tiene un CV registrado por cvId o por su usuario_id
+        // Buscar si el usuario ya tiene un CV registrado por cvId (validando pertenencia) o por su usuario_id
         $cv = null;
-        if ($cvId) {
+        if (!empty($cvId)) {
             $cv = CurriculumVitae::find($cvId);
+            if ($cv && (int) $cv->usuario_id !== $usuarioId) {
+                return $this->respuestaNoAutorizado('No tienes permiso para modificar el CV de otro usuario.');
+            }
         }
-        if (!$cv) {
+        if ($cv === null) {
             $cv = CurriculumVitae::where('usuario_id', $usuarioId)->orderByDesc('id')->first();
         }
 
@@ -97,7 +114,7 @@ class CvController extends Controller
             'estado'           => 'activo',
         ];
 
-        if ($cv) {
+        if ($cv !== null) {
             // Eliminar foto fÃ­sica anterior si cambiÃ³ y existÃ­a en public storage
             if ($cv->foto_url && $cv->foto_url !== $fotoUrl && str_contains($cv->foto_url, '/storage/')) {
                 $oldFotoPath = str_replace('/storage/', '', $cv->foto_url);
@@ -143,24 +160,28 @@ class CvController extends Controller
         try {
             $esNuevo = !$cvId;
             \App\Models\HistorialProgreso::registrar(
-                userId: (int)$usuarioId,
-                categoria: 'cv',
-                titulo: $esNuevo ? 'Creación de cv' : 'Actualización de cv',
-                descripcion: $esNuevo ? 'Creación y registro de nuevo curriculum vitae' : 'Actualización de datos personales en el cv',
-                accionTexto: 'Ver perfil',
-                accionUrl: '/cv',
-                progreso: 15
+                (int) $usuarioId,
+                'cv',
+                $esNuevo ? 'Creación de cv' : 'Actualización de cv',
+                [
+                    'descripcion' => $esNuevo ? 'Creación y registro de nuevo curriculum vitae' : 'Actualización de datos personales en el cv',
+                    'accion_texto' => 'Ver perfil',
+                    'accion_url' => '/cv',
+                    'progreso' => 15,
+                ]
             );
 
             if (!empty($fotoInput) && !empty($fotoUrl)) {
                 \App\Models\HistorialProgreso::registrar(
-                    userId: (int)$usuarioId,
-                    categoria: 'perfil',
-                    titulo: 'Actualización de fotografía',
-                    descripcion: 'actualización de fotografía en el perfil',
-                    accionTexto: 'Ver perfil',
-                    accionUrl: '/perfil',
-                    progreso: 18
+                    (int) $usuarioId,
+                    'perfil',
+                    'Actualización de fotografía',
+                    [
+                        'descripcion' => 'actualización de fotografía en el perfil',
+                        'accion_texto' => 'Ver perfil',
+                        'accion_url' => '/perfil',
+                        'progreso' => 18,
+                    ]
                 );
             }
         } catch (\Throwable $e) {
@@ -181,24 +202,21 @@ class CvController extends Controller
      */
     public function obtener(Request $request, $usuarioId)
     {
-        $cvs = CurriculumVitae::where('usuario_id', $usuarioId)
+        $authUserId = $this->obtenerUsuarioIdJwt($request);
+        if ($authUserId === null) {
+            return $this->respuestaNoAutenticado('Usuario no autenticado.');
+        }
+
+        $targetUsuarioId = (int) $usuarioId;
+        if (!$this->puedeAccederARecurso($request, $targetUsuarioId)) {
+            return $this->respuestaNoAutorizado('No tienes permiso para consultar el CV de otro usuario.');
+        }
+
+        $cvs = CurriculumVitae::where('usuario_id', $targetUsuarioId)
             ->orderByDesc('created_at')
             ->get();
 
-        if ($cvs->isEmpty() && $request->has('correo')) {
-            $correo = $request->query('correo');
-            $user = DB::table('usuarios')->where('correo', $correo)->first();
-            if (!$user && Schema::hasTable('users')) {
-                $user = DB::table('users')->where('email', $correo)->first();
-            }
-            if ($user) {
-                $cvs = CurriculumVitae::where('usuario_id', $user->id)
-                    ->orderByDesc('created_at')
-                    ->get();
-            }
-        }
-
-        $portafolio = \App\Models\Portafolio::where('usuario_id', $usuarioId)->first();
+        $portafolio = \App\Models\Portafolio::where('usuario_id', $targetUsuarioId)->first();
         $linkPortafolio = $portafolio ? $portafolio->link_portafolio : null;
 
         if ($cvs->isEmpty()) {
@@ -241,24 +259,28 @@ class CvController extends Controller
      */
     public function eliminar(Request $request, $cvId)
     {
+        $authUserId = $this->obtenerUsuarioIdJwt($request);
+        if ($authUserId === null) {
+            return $this->respuestaNoAutenticado('Usuario no autenticado.');
+        }
+
         $cv = CurriculumVitae::find($cvId);
 
-        if (!$cv) {
+        if ($cv === null) {
             return response()->json(['mensaje' => 'No se encontrÃ³ el CV.'], 404);
         }
 
-        // Desvincular de postulaciones si la tabla existe
-        if (Schema::hasTable('postulaciones')) {
-            DB::table('postulaciones')->where('cv_id', $cvId)->update(['cv_id' => null]);
+        if ((int) $cv->usuario_id !== $authUserId) {
+            return $this->respuestaNoAutorizado('No tienes permiso para eliminar el CV de otro usuario.');
         }
 
-        // Eliminar archivo fÃ­sico de forma segura (previene fallos en entornos con permisos especiales o OneDrive)
+        // Eliminar archivo físico de forma segura (previene fallos en entornos con permisos especiales o OneDrive)
         try {
             if ($cv->ruta_archivo) {
                 Storage::disk('public')->delete($cv->ruta_archivo);
             }
-        } catch (\Exception $e) {
-            \Illuminate\Support\Facades\Log::warning("No se pudo eliminar el archivo fÃ­sico del CV {$cvId}: " . $e->getMessage());
+        } catch (FilesystemException | \RuntimeException $e) {
+            Log::warning("No se pudo eliminar el archivo fÃ­sico del CV {$cvId}: " . $e->getMessage());
         }
 
         $cv->delete();

@@ -47,15 +47,11 @@ class HistorialProgresoController extends Controller
             ], 422);
         }
 
-        // 2. Resolver usuario garantizando aislamiento estricto
-        $jwtUser = $request->attributes->get('jwt_user');
-        $userId = $jwtUser->id ?? $request->header('X-User-Id') ?? $request->query('user_id');
+        // 2. Resolver usuario garantizando aislamiento estricto desde JWT
+        $userId = $this->obtenerUsuarioIdJwt($request);
 
-        if (!$userId) {
-            return response()->json([
-                'exito' => false,
-                'mensaje' => 'Usuario no identificado o no autenticado.',
-            ], 401);
+        if ($userId === null) {
+            return $this->respuestaNoAutenticado('Usuario no identificado o no autenticado.');
         }
 
         // 3. Construir consulta filtrando estrictamente por el usuario
@@ -139,7 +135,7 @@ class HistorialProgresoController extends Controller
                           ->orWhere('accion_url', 'LIKE', "%/informe-final/{$inf->id}%");
                     })
                     ->first();
-                if (!$existe) {
+                if ($existe === null) {
                     HistorialProgreso::create([
                         'user_id' => $inf->user_id,
                         'categoria' => 'reportes',
@@ -204,15 +200,11 @@ class HistorialProgresoController extends Controller
             ], 422);
         }
 
-        // 2. Resolver usuario
-        $jwtUser = $request->attributes->get('jwt_user');
-        $userId = $jwtUser->id ?? $request->header('X-User-Id') ?? $request->input('user_id');
+        // 2. Resolver usuario exclusivamente desde JWT
+        $userId = $this->obtenerUsuarioIdJwt($request);
 
-        if (!$userId) {
-            return response()->json([
-                'exito' => false,
-                'mensaje' => 'Usuario no identificado o no autenticado.',
-            ], 401);
+        if ($userId === null) {
+            return $this->respuestaNoAutenticado('Usuario no identificado o no autenticado.');
         }
 
         // 3. Crear el registro
@@ -240,21 +232,17 @@ class HistorialProgresoController extends Controller
      */
     public function destroy(Request $request, $id)
     {
-        $jwtUser = $request->attributes->get('jwt_user');
-        $userId = $jwtUser->id ?? $request->header('X-User-Id') ?? $request->query('user_id');
+        $userId = $this->obtenerUsuarioIdJwt($request);
 
-        if (!$userId) {
-            return response()->json([
-                'exito' => false,
-                'mensaje' => 'Usuario no autenticado.',
-            ], 401);
+        if ($userId === null) {
+            return $this->respuestaNoAutenticado('Usuario no autenticado.');
         }
 
         $actividad = HistorialProgreso::where('id', $id)
             ->where('user_id', (int)$userId)
             ->first();
 
-        if (!$actividad) {
+        if ($actividad === null) {
             return response()->json([
                 'exito' => false,
                 'mensaje' => 'Actividad no encontrada o no pertenece al usuario autenticado.',
@@ -314,7 +302,7 @@ class HistorialProgresoController extends Controller
             $esReporte = in_array($item->categoria, ['reportes', 'reportes_aprobados', 'reportes_rechazados'])
                 || str_contains($textoCompleto, 'reporte');
 
-            if ($esReporte) {
+            if ($esReporte === true) {
                 // Identificar a qué reporte mensual pertenece (por mes o por url/id)
                 $claveReporte = null;
                 if (preg_match('/mes de ([a-záéíóúñ]+)/i', $textoCompleto, $coincidencias)) {

@@ -1,0 +1,25 @@
+title = "Génesis Profesional - Gitleaks config"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "database-connection-uri-with-password"
+description = "URL de conexión a base de datos con usuario y contraseña embebidos"
+regex = '''(?i)(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|redis):\/\/[^\s:"'`]+:[^\s@"'`]+@[^\s"'`]+'''
+keywords = [
+    "postgres://",
+    "postgresql://",
+    "mysql://",
+    "mongodb://",
+    "redis://",
+]
+
+[[rules]]
+id = "laravel-app-key-base64"
+description = "Clave Laravel APP_KEY en formato base64 (43 caracteres + =)"
+regex = '''base64:[A-Za-z0-9+\/]{43}='''
+keywords = [
+    "base64:",
+]
+

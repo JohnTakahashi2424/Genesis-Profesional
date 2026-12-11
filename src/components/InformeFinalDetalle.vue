@@ -1,5 +1,7 @@
 <script setup>
 import { ref, computed } from 'vue'
+import { normalizarUrlFoto, sanitizarUrlSegura, descargarUrlSegura } from '../utils/url'
+import { ordenarReportesPorMesDesc, esAnexoImagen } from '../utils/informes'
 
 const props = defineProps({
   informe: {
@@ -62,91 +64,16 @@ const granTotalPresupuesto = computed(() => {
 
 // Subtítulo del presupuesto
 const subtituloPresupuesto = computed(() => {
-  if (presupuestoColumnas.value.length === 0) return 'Presupuesto'
-  const primerMes = presupuestoColumnas.value[0]
-  const ultimoMes = presupuestoColumnas.value[presupuestoColumnas.value.length - 1]
-  return `Presupuesto de ${primerMes.toLowerCase()} a ${ultimoMes.toLowerCase()}`
+  const cols = presupuestoColumnas.value
+  if (cols.length === 0) return 'Presupuesto'
+  return 'Presupuesto de ' + String(cols[0]).toLowerCase() + ' a ' + String(cols[cols.length - 1]).toLowerCase()
 })
-
-// Mapa y función de ordenamiento de mes mayor a menor
-const mapaMeses = {
-  enero: 1, ene: 1, ener: 1,
-  febrero: 2, feb: 2, febr: 2,
-  marzo: 3, mar: 3,
-  abril: 4, abr: 4,
-  mayo: 5, may: 5,
-  junio: 6, jun: 6,
-  julio: 7, jul: 7,
-  agosto: 8, ago: 8, agost: 8,
-  septiembre: 9, sept: 9, sep: 9, setiembre: 9,
-  octubre: 10, oct: 10,
-  noviembre: 11, nov: 11,
-  diciembre: 12, dic: 12
-}
-
-const obtenerScoreMes = (item) => {
-  if (!item) return 0
-  let anio = 2026
-  let mesNum = 0
-
-  if (item.fecha_inicio) {
-    const limpio = String(item.fecha_inicio).split('T')[0]
-    const partes = limpio.split('-')
-    if (partes.length >= 2) {
-      anio = Number.parseInt(partes[0], 10) || 2026
-      mesNum = Number.parseInt(partes[1], 10) || 0
-    }
-  }
-
-  if (!mesNum && item.mes) {
-    const mesLimpio = String(item.mes).toLowerCase().trim()
-    for (const [clave, val] of Object.entries(mapaMeses)) {
-      if (mesLimpio.startsWith(clave)) {
-        mesNum = val
-        break
-      }
-    }
-  }
-
-  if (!mesNum && item.periodo) {
-    const perLimpio = String(item.periodo).toLowerCase()
-    for (const [clave, val] of Object.entries(mapaMeses)) {
-      if (perLimpio.includes(clave)) {
-        mesNum = val
-        break
-      }
-    }
-  }
-
-  if (item.periodo) {
-    const matchAnio = String(item.periodo).match(/\b(20\d{2})\b/)
-    if (matchAnio) {
-      anio = Number.parseInt(matchAnio[1], 10)
-    }
-  }
-
-  return (anio * 100) + mesNum
-}
-
-const ordenarPorMesMayorAMenor = (lista) => {
-  if (!Array.isArray(lista)) return []
-  return [...lista].sort((a, b) => {
-    const scoreA = obtenerScoreMes(a)
-    const scoreB = obtenerScoreMes(b)
-    if (scoreB !== scoreA) {
-      return scoreB - scoreA
-    }
-    return (Number(b.id) || 0) - (Number(a.id) || 0)
-  })
-}
 
 // Reportes adjuntos desde la base de datos (ordenados de mes mayor a menor)
 const reportesList = computed(() => {
-  let lista = []
-  if (props.informe?.reportes && Array.isArray(props.informe.reportes) && props.informe.reportes.length > 0) {
-    lista = props.informe.reportes
-  }
-  return ordenarPorMesMayorAMenor(lista)
+  const lista = props.informe?.reportes
+  if (!Array.isArray(lista) || lista.length === 0) return []
+  return ordenarReportesPorMesDesc(lista)
 })
 
 // Anexos desde la base de datos
@@ -160,25 +87,16 @@ const anexosList = computed(() => {
   ]
 })
 
-// Determina si un anexo es imagen para desplegarla directamente
+// Determina si un anexo es imagen raster segura para desplegarla directamente
 const esImagen = (anx) => {
-  if (!anx) return false
-  if (anx.es_imagen === true || anx.es_imagen === 'true') return true
-  const nombre = (anx.nombre || '').toLowerCase()
-  const url = (anx.url || anx.preview || '').toLowerCase()
-  const tipo = (anx.tipo || '').toLowerCase()
-
-  if (url.startsWith('data:image/')) return true
-  const extensionesImg = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg', '.bmp', '.avif']
-  if (extensionesImg.some(ext => nombre.endsWith(ext) || url.includes(ext))) return true
-  if (['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg', 'image'].includes(tipo) || tipo.startsWith('image/')) return true
-  return false
+  return esAnexoImagen(anx, normalizarUrlFoto)
 }
 
 // Lightbox para ampliar imágenes de los anexos
 const imagenLightbox = ref(null)
 const abrirLightbox = (src) => {
-  if (src) imagenLightbox.value = src
+  const safeSrc = normalizarUrlFoto(src)
+  if (safeSrc) imagenLightbox.value = safeSrc
 }
 const cerrarLightbox = () => {
   imagenLightbox.value = null
@@ -430,7 +348,7 @@ const verReporteMensual = (rep) => {
                 title="Clic para ampliar imagen"
               >
                 <img 
-                  :src="anx.url || anx.preview" 
+                  :src="normalizarUrlFoto(anx.url || anx.preview)" 
                   :alt="anx.nombre || 'Anexo'" 
                   class="w-full h-full object-cover"
                 />
@@ -454,17 +372,15 @@ const verReporteMensual = (rep) => {
               </div>
 
               <!-- Nombre del archivo o enlace de descarga -->
-              <a 
-                v-if="anx.url && !anx.url.startsWith('data:')" 
-                :href="anx.url" 
-                target="_blank" 
-                rel="noopener noreferrer" 
-                download
-                class="mt-2 text-xs font-semibold text-blue-700 hover:underline truncate max-w-[140px] text-center block"
+              <button
+                v-if="sanitizarUrlSegura(anx.url)"
+                type="button"
+                @click="descargarUrlSegura(anx.url, anx.nombre || '')"
+                class="mt-2 text-xs font-semibold text-blue-700 hover:underline truncate max-w-[140px] text-center block cursor-pointer"
                 :title="anx.nombre"
               >
                 {{ anx.nombre }}
-              </a>
+              </button>
               <span 
                 v-else
                 class="mt-2 text-xs font-semibold text-gray-800 truncate max-w-[140px] text-center block"

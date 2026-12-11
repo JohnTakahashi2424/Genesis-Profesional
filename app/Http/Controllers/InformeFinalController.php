@@ -29,22 +29,20 @@ class InformeFinalController extends Controller
      */
     public function formularioInicial(Request $request)
     {
-        $jwtUser = $request->attributes->get('jwt_user');
-        $userId = $jwtUser->id ?? $request->header('X-User-Id') ?? $request->query('user_id');
-
-        if (!$userId) {
-            $userId = User::first()?->id;
+        $userId = $this->obtenerUsuarioIdJwt($request);
+        if ($userId === null) {
+            return $this->respuestaNoAutenticado('Usuario no autenticado.');
         }
 
-        $user = $userId ? User::with('estudiante')->find($userId) : null;
-        $pasante = $userId ? Pasante::where('user_id', $userId)->first() : null;
+        $user = User::with('estudiante')->find($userId);
+        $pasante = Pasante::where('user_id', $userId)->first();
 
         $nombreCompleto = $user ? trim("{$user->nombres} {$user->apellidos}") : '';
         $institucionSugerida = $pasante->institucion ?? $pasante->empresa ?? '';
 
         // Obtener los reportes mensuales creados por este pasante
         $reportesQuery = Reporte::with('actividades')->withCount('actividades');
-        if ($userId) {
+        if ($userId !== null) {
             $reportesQuery->where('user_id', $userId);
         }
         $reportesDisponibles = $this->ordenarReportesPorMes($reportesQuery->get());
@@ -155,20 +153,33 @@ class InformeFinalController extends Controller
      */
     public function index(Request $request)
     {
-        $jwtUser = $request->attributes->get('jwt_user');
-        $userId = $jwtUser->id ?? $request->header('X-User-Id') ?? $request->query('user_id');
+        $authUserId = $this->obtenerUsuarioIdJwt($request);
+        if ($authUserId === null) {
+            return $this->respuestaNoAutenticado('Usuario no autenticado.');
+        }
 
         $query = InformeFinal::with(['reportes', 'presupuestoItems'])
             ->withCount('reportes')
             ->orderByDesc('created_at');
 
-        // Filtrar por usuario si no es supervisor o administrador global
-        if ($userId) {
-            $user = User::find($userId);
-            if ($user && $user->rol === 'estudiante') {
-                $query->where('user_id', $userId);
-            } elseif ($request->filled('user_id')) {
-                $query->where('user_id', $request->query('user_id'));
+        $esAdmin = $this->esAdminOVicedecano($request);
+        $esSup = $this->esSupervisor($request);
+
+        if ($request->filled('user_id')) {
+            $targetUserId = (int) $request->query('user_id');
+            if (!$this->puedeAccederARecurso($request, $targetUserId)) {
+                return $this->respuestaNoAutorizado('No tienes permiso para consultar los informes finales de otro usuario.');
+            }
+            $query->where('user_id', $targetUserId);
+        } elseif (!$esAdmin) {
+            if ($esSup) {
+                $assignedUserIds = $this->obtenerUserIdsAsignadosASupervisor($authUserId);
+                if (empty($assignedUserIds)) {
+                    return response()->json(['exito' => true, 'data' => []]);
+                }
+                $query->whereIn('user_id', $assignedUserIds);
+            } else {
+                $query->where('user_id', $authUserId);
             }
         }
 
@@ -201,8 +212,13 @@ class InformeFinalController extends Controller
      *
      * GET /api/informes-finales/{id}
      */
-    public function show($id)
+    public function show(Request $request, $id)
     {
+        $authUserId = $this->obtenerUsuarioIdJwt($request);
+        if ($authUserId === null) {
+            return $this->respuestaNoAutenticado('Usuario no autenticado.');
+        }
+
         $informe = InformeFinal::with([
             'user',
             'pasante',
@@ -210,11 +226,15 @@ class InformeFinalController extends Controller
             'presupuestoItems',
         ])->find($id);
 
-        if (!$informe) {
+        if ($informe === null) {
             return response()->json([
                 'exito' => false,
                 'mensaje' => 'Informe final no encontrado.',
             ], 404);
+        }
+
+        if (!$this->puedeAccederARecurso($request, (int) $informe->user_id)) {
+            return $this->respuestaNoAutorizado('No tienes permiso para consultar este informe final.');
         }
 
         return response()->json([
@@ -236,6 +256,11 @@ class InformeFinalController extends Controller
      */
     public function store(Request $request)
     {
+        $authUserId = $this->obtenerUsuarioIdJwt($request);
+        if ($authUserId === null) {
+            return $this->respuestaNoAutenticado('Usuario no autenticado.');
+        }
+
         $this->normalizarDatosRequest($request);
 
         $validator = Validator::make($request->all(), [
@@ -276,24 +301,48 @@ class InformeFinalController extends Controller
             ], 422);
         }
 
-        $validated = $validator->validated();
-
-        // Resolver usuario y pasante
-        $jwtUser = $request->attributes->get('jwt_user');
-        $userId = $validated['user_id'] ?? ($jwtUser->id ?? $request->header('X-User-Id'));
-        if (!$userId) {
-            $userId = User::first()?->id;
+        try {
+            if ($errorAnexos = $this->validarAnexosRequest($request)) {
+                return response()->json([
+                    'exito' => false,
+                    'mensaje' => 'Uno o más anexos contienen URLs o formatos no permitidos.',
+                    'errores' => ['anexos' => [$errorAnexos]],
+                ], 422);
+            }
+        } catch (\RuntimeException $e) {
+            return response()->json([
+                'exito' => false,
+                'mensaje' => $e->getMessage(),
+                'errores' => ['anexos' => [$e->getMessage()]],
+            ], 422);
         }
 
-        $pasanteId = $validated['pasante_id'] ?? null;
-        if (!$pasanteId && $userId) {
+        $validated = $validator->validated();
+
+        $esAdmin = $this->esAdminOVicedecano($request);
+        if ($request->filled('user_id') && (int) $validated['user_id'] !== $authUserId && !$esAdmin) {
+            return $this->respuestaNoAutorizado('No tienes permiso para registrar un informe final a nombre de otro usuario.');
+        }
+
+        if ($request->filled('pasante_id') && !$esAdmin) {
+            $pasanteObjetivo = Pasante::find((int) $validated['pasante_id']);
+            if ($pasanteObjetivo === null || (int) $pasanteObjetivo->user_id !== $authUserId) {
+                return $this->respuestaNoAutorizado('No tienes permiso para registrar un informe final para otro pasante.');
+            }
+        }
+
+        // Resolver usuario y pasante estrictamente desde JWT salvo vice_decano/admin
+        $userId = $esAdmin ? (int) ($validated['user_id'] ?? $authUserId) : $authUserId;
+
+        $pasanteId = $esAdmin ? ($validated['pasante_id'] ?? null) : null;
+        if (empty($pasanteId) && $userId > 0) {
             $pasante = Pasante::where('user_id', $userId)->first();
             $pasanteId = $pasante?->id;
         }
 
         // Si no se proporcionó el nombre del pasante, resolverlo desde el User
         $nombrePasante = $validated['nombre_pasante'] ?? null;
-        if (!$nombrePasante && $userId) {
+        if (empty($nombrePasante) && $userId > 0) {
             $u = User::find($userId);
             $nombrePasante = $u ? trim("{$u->nombres} {$u->apellidos}") : 'Pasante';
         }
@@ -304,7 +353,7 @@ class InformeFinalController extends Controller
         // Columnas de presupuesto por defecto si no se enviaron
         $columnasPresupuesto = $validated['presupuesto_columnas'] ?? ['Ene.', 'Feb.', 'Mar.', 'Abr.', 'May.', 'Junio', 'Jul.'];
 
-        return DB::transaction(function () use ($validated, $userId, $pasanteId, $nombrePasante, $anexosGuardados, $columnasPresupuesto) {
+        $informe = DB::transaction(function () use ($validated, $userId, $pasanteId, $nombrePasante, $anexosGuardados, $columnasPresupuesto) {
             // 1. Crear el informe final principal
             $informe = InformeFinal::create([
                 'user_id'                 => $userId,
@@ -331,15 +380,17 @@ class InformeFinalController extends Controller
             $totalGeneralPresupuesto = $this->crearFilasPresupuesto($informe, $validated['presupuesto_items'] ?? []);
             $informe->update(['presupuesto_total' => $totalGeneralPresupuesto]);
 
-            // 4. Registrar en historial y notificaciones
-            $this->registrarEventosInforme($informe, (int)$userId);
-
-            return response()->json([
-                'exito' => true,
-                'mensaje' => 'Informe final registrado exitosamente.',
-                'data' => $informe->load(['reportes', 'presupuestoItems']),
-            ], 201);
+            return $informe;
         });
+
+        // 4. Registrar en historial y notificaciones fuera de la transacción
+        $this->registrarEventosInforme($informe, (int)$userId);
+
+        return response()->json([
+            'exito' => true,
+            'mensaje' => 'Informe final registrado exitosamente.',
+            'data' => $informe->load(['reportes', 'presupuestoItems']),
+        ], 201);
     }
 
     /**
@@ -349,13 +400,22 @@ class InformeFinalController extends Controller
      */
     public function update(Request $request, $id)
     {
+        $authUserId = $this->obtenerUsuarioIdJwt($request);
+        if ($authUserId === null) {
+            return $this->respuestaNoAutenticado('Usuario no autenticado.');
+        }
+
         $informe = InformeFinal::with(['presupuestoItems', 'reportes'])->find($id);
 
-        if (!$informe) {
+        if ($informe === null) {
             return response()->json([
                 'exito' => false,
                 'mensaje' => 'Informe final no encontrado.',
             ], 404);
+        }
+
+        if ((int) $informe->user_id !== $authUserId) {
+            return $this->respuestaNoAutorizado('No tienes permiso para actualizar este informe final.');
         }
 
         $this->normalizarDatosRequest($request);
@@ -388,10 +448,27 @@ class InformeFinalController extends Controller
             ], 422);
         }
 
+        $anexosActuales = $informe->anexos ?? [];
+
+        try {
+            if ($errorAnexos = $this->validarAnexosRequest($request, $anexosActuales)) {
+                return response()->json([
+                    'exito' => false,
+                    'mensaje' => 'Uno o más anexos contienen URLs o formatos no permitidos.',
+                    'errores' => ['anexos' => [$errorAnexos]],
+                ], 422);
+            }
+        } catch (\RuntimeException $e) {
+            return response()->json([
+                'exito' => false,
+                'mensaje' => $e->getMessage(),
+                'errores' => ['anexos' => [$e->getMessage()]],
+            ], 422);
+        }
+
         $validated = $validator->validated();
 
         // Procesar archivos anexos mezclando existentes y nuevos
-        $anexosActuales = $informe->anexos ?? [];
         $anexosNuevos = $this->procesarAnexos($request, $anexosActuales);
 
         return DB::transaction(function () use ($informe, $validated, $anexosNuevos) {
@@ -465,22 +542,37 @@ class InformeFinalController extends Controller
      *
      * DELETE /api/informes-finales/{id}
      */
-    public function destroy($id)
+    public function destroy(Request $request, $id)
     {
+        $authUserId = $this->obtenerUsuarioIdJwt($request);
+        if ($authUserId === null) {
+            return $this->respuestaNoAutenticado('Usuario no autenticado.');
+        }
+
         $informe = InformeFinal::find($id);
 
-        if (!$informe) {
+        if ($informe === null) {
             return response()->json([
                 'exito' => false,
                 'mensaje' => 'Informe final no encontrado.',
             ], 404);
         }
 
-        // Eliminar archivos físicos de anexos en el disco público si existen
+        if ((int) $informe->user_id !== $authUserId) {
+            return $this->respuestaNoAutorizado('No tienes permiso para eliminar este informe final.');
+        }
+
+        // Eliminar archivos físicos de anexos propios solo si ningún otro informe los referencia
         if (!empty($informe->anexos) && is_array($informe->anexos)) {
+            $urlsOtrosInformes = $this->obtenerUrlsAnexosDeOtrosInformes((int) $informe->id);
             foreach ($informe->anexos as $anexo) {
-                if (is_string($anexo) && str_starts_with($anexo, '/api/storage/')) {
-                    $storagePath = str_replace('/api/storage/', '', $anexo);
+                $rawUrl = is_array($anexo) ? ($anexo['url'] ?? '') : (is_string($anexo) ? $anexo : '');
+                if (!is_string($rawUrl)) {
+                    continue;
+                }
+                $normalizada = $this->normalizarUrlAnexoParaComparacion($rawUrl);
+                if ($this->esRutaStorageAnexoPropia($normalizada) && !isset($urlsOtrosInformes[$normalizada])) {
+                    $storagePath = substr($normalizada, strlen('/api/storage/'));
                     Storage::disk('public')->delete($storagePath);
                 }
             }
@@ -502,6 +594,15 @@ class InformeFinalController extends Controller
      */
     public function cambiarEstado(Request $request, $id)
     {
+        $authUserId = $this->obtenerUsuarioIdJwt($request);
+        if ($authUserId === null) {
+            return $this->respuestaNoAutenticado('Usuario no autenticado.');
+        }
+
+        if (!$this->esUsuarioPrivilegiado($request)) {
+            return $this->respuestaNoAutorizado('Solo el personal autorizado puede cambiar el estado de un informe final.');
+        }
+
         $validator = Validator::make($request->all(), [
             'estado'        => 'required|string|in:Borrador,Enviado,En revisión,Aprobado,Observado',
             'observaciones' => 'nullable|string',
@@ -517,11 +618,15 @@ class InformeFinalController extends Controller
 
         $informe = InformeFinal::find($id);
 
-        if (!$informe) {
+        if ($informe === null) {
             return response()->json([
                 'exito' => false,
                 'mensaje' => 'Informe final no encontrado.',
             ], 404);
+        }
+
+        if (!$this->puedeSupervisarUsuario($request, (int) $informe->user_id)) {
+            return $this->respuestaNoAutorizado('No tienes permiso para cambiar el estado del informe final de un pasante no asignado.');
         }
 
         $nuevoEstado = $request->input('estado');
@@ -542,23 +647,27 @@ class InformeFinalController extends Controller
                 : "Tu informe final para {$informe->institucion} ha sido marcado como {$nuevoEstado}.";
 
             Notificacion::crearNotificacion(
-                userId: (int)$informe->user_id,
-                titulo: $tituloNotif,
-                mensaje: $mensajeNotif,
-                tipo: $esObservado ? 'observacion' : 'reporte',
-                origenTipo: $esObservado ? 'usuario' : 'sistema',
-                remitenteNombre: $esObservado ? 'Jenny Flores' : 'Notificaciones',
-                enlace: '/reportes/informe-final/' . $informe->id
+                (int) $informe->user_id,
+                $tituloNotif,
+                $mensajeNotif,
+                [
+                    'tipo' => $esObservado ? 'observacion' : 'reporte',
+                    'origen_tipo' => $esObservado ? 'usuario' : 'sistema',
+                    'remitente_nombre' => $esObservado ? 'Jenny Flores' : 'Notificaciones',
+                    'enlace' => '/reportes/informe-final/' . $informe->id,
+                ]
             );
 
             HistorialProgreso::registrar(
-                userId: (int)$informe->user_id,
-                categoria: 'reportes',
-                titulo: $tituloNotif,
-                descripcion: $mensajeNotif,
-                accionTexto: 'Ver informe final',
-                accionUrl: '/reportes/informe-final/' . $informe->id,
-                progreso: 100
+                (int) $informe->user_id,
+                'reportes',
+                $tituloNotif,
+                [
+                    'descripcion' => $mensajeNotif,
+                    'accion_texto' => 'Ver informe final',
+                    'accion_url' => '/reportes/informe-final/' . $informe->id,
+                    'progreso' => 100,
+                ]
             );
         } catch (\Throwable $e) {
             Log::warning('No se pudo generar notificación de cambio de estado de informe final: ' . $e->getMessage());
@@ -609,6 +718,234 @@ class InformeFinalController extends Controller
         }
     }
 
+    private const PREFIJO_STORAGE_ANEXOS = '/api/storage/informes_finales/anexos/';
+
+    private const MIME_BASE64_ANEXOS = [
+        'image/png' => 'png',
+        'image/jpeg' => 'jpg',
+        'image/jpg' => 'jpg',
+        'image/gif' => 'gif',
+        'image/webp' => 'webp',
+        'image/bmp' => 'bmp',
+        'image/x-ms-bmp' => 'bmp',
+        'image/avif' => 'avif',
+        'application/pdf' => 'pdf',
+        'application/msword' => 'doc',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document' => 'docx',
+        'application/vnd.ms-excel' => 'xls',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' => 'xlsx',
+        'application/zip' => 'zip',
+        'application/x-zip-compressed' => 'zip',
+    ];
+
+    private function normalizarUrlAnexoParaComparacion(string $rawUrl): string
+    {
+        $url = trim($rawUrl);
+        if (str_starts_with($url, '/storage/')) {
+            return '/api' . $url;
+        }
+        if (str_starts_with($url, 'storage/')) {
+            return '/api/' . $url;
+        }
+        return $url;
+    }
+
+    private function contieneSegmentosPeligrosos(string $valor): bool
+    {
+        if (preg_match('/[\x00-\x1F\x7F]/', $valor) === 1) {
+            return true;
+        }
+        if (preg_last_error() !== PREG_NO_ERROR) {
+            throw new \RuntimeException('Error interno al validar la cadena de ruta del anexo.');
+        }
+        return str_contains($valor, '..')
+            || str_contains($valor, '\\')
+            || str_contains($valor, '//')
+            || preg_match('/%2e|%2f|%5c/i', $valor) === 1;
+    }
+
+    private function esRutaStorageAnexoPropia(string $rawUrl): bool
+    {
+        $url = $this->normalizarUrlAnexoParaComparacion($rawUrl);
+        if ($url === '' || !str_starts_with($url, '/')) {
+            return false;
+        }
+        $decodificada1 = rawurldecode($url);
+        $decodificada2 = rawurldecode($decodificada1);
+
+        foreach ([$url, $decodificada1, $decodificada2] as $variante) {
+            if ($this->contieneSegmentosPeligrosos($variante)) {
+                return false;
+            }
+        }
+
+        if (!str_starts_with($decodificada2, self::PREFIJO_STORAGE_ANEXOS)) {
+            return false;
+        }
+        if (strlen($decodificada2) <= strlen(self::PREFIJO_STORAGE_ANEXOS)) {
+            return false;
+        }
+
+        return filter_var('http://localhost' . $url, FILTER_VALIDATE_URL) !== false;
+    }
+
+    private function esUrlAnexoPermitida(string $rawUrl): bool
+    {
+        $url = $this->normalizarUrlAnexoParaComparacion($rawUrl);
+        if ($url === '' || preg_match('/[\x00-\x1F\x7F]/', $url) === 1 || str_contains($url, '\\')) {
+            return false;
+        }
+        // Rutas internas nuevas del cliente se rechazan (solo se aceptan en update si ya existen en el informe)
+        if (!str_starts_with(strtolower($url), 'https://')) {
+            return false;
+        }
+        return filter_var($url, FILTER_VALIDATE_URL) !== false
+            && strtolower((string) parse_url($url, PHP_URL_SCHEME)) === 'https';
+    }
+
+    private function obtenerUrlsAnexosDeOtrosInformes(int $excludeId): array
+    {
+        $mapa = [];
+        InformeFinal::where('id', '!=', $excludeId)
+            ->select(['id', 'anexos'])
+            ->chunkById(200, function ($otros) use (&$mapa): void {
+                foreach ($otros as $otro) {
+                    if (empty($otro->anexos) || !is_array($otro->anexos)) {
+                        continue;
+                    }
+                    foreach ($otro->anexos as $item) {
+                        $raw = is_array($item) ? ($item['url'] ?? '') : (is_string($item) ? $item : '');
+                        if (!is_string($raw)) {
+                            continue;
+                        }
+                        $normalizada = $this->normalizarUrlAnexoParaComparacion($raw);
+                        if ($normalizada !== '') {
+                            $mapa[$normalizada] = true;
+                        }
+                    }
+                }
+            });
+
+        return $mapa;
+    }
+
+    private function obtenerUrlsAnexosExistentes(array $existentes): array
+    {
+        $mapa = [];
+        foreach ($existentes as $item) {
+            $raw = is_array($item) ? ($item['url'] ?? '') : (is_string($item) ? $item : '');
+            if (!is_string($raw)) {
+                continue;
+            }
+            $normalizada = $this->normalizarUrlAnexoParaComparacion($raw);
+            if ($normalizada !== '' && !preg_match('/^(?:javascript|vbscript|data):/i', $normalizada)) {
+                if (str_starts_with($normalizada, '/') && !$this->esRutaStorageAnexoPropia($normalizada)) {
+                    continue;
+                }
+                $mapa[$normalizada] = true;
+            }
+        }
+        return $mapa;
+    }
+
+    private function parsearAnexoBase64Seguro(string $valor): ?array
+    {
+        if (!str_starts_with(strtolower($valor), 'data:')) {
+            return null;
+        }
+
+        $commaPos = strpos($valor, ',');
+        if ($commaPos === false || $commaPos > 256) {
+            throw new \RuntimeException('Cabecera data URI inválida en anexo.');
+        }
+
+        $header = substr($valor, 0, $commaPos);
+        $matched = preg_match('/^data:([a-z0-9.+-]+\/[a-z0-9.+-]+);base64$/i', $header, $matches);
+        if ($matched === false || preg_last_error() !== PREG_NO_ERROR) {
+            throw new \RuntimeException('Error PCRE al validar cabecera base64 de anexo.');
+        }
+        if ($matched !== 1) {
+            throw new \RuntimeException('Tipo MIME o formato base64 no permitido en anexo.');
+        }
+
+        $mime = strtolower($matches[1]);
+        if (!isset(self::MIME_BASE64_ANEXOS[$mime])) {
+            throw new \RuntimeException('Tipo de archivo base64 no permitido en anexo.');
+        }
+
+        $body = str_replace(["\r", "\n", ' ', "\t"], '', substr($valor, $commaPos + 1));
+        $binary = base64_decode($body, true);
+        if ($binary === false || $binary === '') {
+            throw new \RuntimeException('Contenido base64 inválido o vacío en anexo.');
+        }
+
+        return [
+            'ext' => self::MIME_BASE64_ANEXOS[$mime],
+            'binary' => $binary,
+        ];
+    }
+
+    private function validarAnexosRequest(Request $request, array $anexosExistentes = []): ?string
+    {
+        if (!$request->has('anexos') || $request->hasFile('anexos')) {
+            return null;
+        }
+
+        $anexos = $request->input('anexos');
+        if ($anexos === null || $anexos === '') {
+            return null;
+        }
+
+        $existentesMap = $this->obtenerUrlsAnexosExistentes($anexosExistentes);
+
+        if (is_string($anexos)) {
+            if ($this->parsearAnexoBase64Seguro($anexos) !== null) {
+                return null;
+            }
+            $normalizada = $this->normalizarUrlAnexoParaComparacion($anexos);
+            if (isset($existentesMap[$normalizada]) || $this->esUrlAnexoPermitida($anexos)) {
+                return null;
+            }
+            return 'Solo se permiten URLs https:// válidas o anexos ya asociados a este informe.';
+        }
+
+        if (!is_array($anexos)) {
+            return 'El formato de anexos es inválido.';
+        }
+
+        foreach ($anexos as $item) {
+            if (is_string($item)) {
+                if ($this->parsearAnexoBase64Seguro($item) !== null) {
+                    continue;
+                }
+                $normalizada = $this->normalizarUrlAnexoParaComparacion($item);
+                if (isset($existentesMap[$normalizada]) || $this->esUrlAnexoPermitida($item)) {
+                    continue;
+                }
+                return 'Solo se permiten URLs https:// válidas o anexos ya asociados a este informe.';
+            }
+
+            if (!is_array($item)) {
+                return 'El formato de anexos es inválido.';
+            }
+
+            if (!array_key_exists('url', $item) || $item['url'] === null || trim((string) $item['url']) === '') {
+                continue;
+            }
+
+            if (!is_string($item['url'])) {
+                return 'Solo se permiten URLs https:// válidas o anexos ya asociados a este informe.';
+            }
+
+            $normalizada = $this->normalizarUrlAnexoParaComparacion($item['url']);
+            if (!isset($existentesMap[$normalizada]) && !$this->esUrlAnexoPermitida($item['url'])) {
+                return 'Solo se permiten URLs https:// válidas o anexos ya asociados a este informe.';
+            }
+        }
+
+        return null;
+    }
+
     /**
      * Procesar y almacenar archivos anexos de manera segura en el almacenamiento público.
      * Soporta archivos multipart (`$request->file('archivos')`), base64 o URLs existentes.
@@ -616,6 +953,7 @@ class InformeFinalController extends Controller
     private function procesarAnexos(Request $request, array $existentes = []): array
     {
         $urls = $existentes;
+        $existentesMap = $this->obtenerUrlsAnexosExistentes($existentes);
 
         // 1. Archivos subidos vía multipart ('archivos' o 'anexos_archivos')
         $archivosSubidos = [];
@@ -628,16 +966,18 @@ class InformeFinalController extends Controller
         foreach ($archivosSubidos as $archivo) {
             if ($archivo && $archivo->isValid()) {
                 $extension = strtolower($archivo->getClientOriginalExtension());
-                // Validar extensiones seguras
-                $permitidas = ['pdf', 'doc', 'docx', 'png', 'jpg', 'jpeg', 'webp', 'xlsx', 'xls', 'zip'];
-                if (in_array($extension, $permitidas)) {
-                    $path = $archivo->store('informes_finales/anexos', 'public');
-                    $urls[] = [
-                        'nombre' => $archivo->getClientOriginalName(),
-                        'url'    => "/api/storage/{$path}",
-                        'tipo'   => $extension,
-                        'tamano' => $archivo->getSize(),
-                    ];
+                // Validar extensiones seguras alineadas con el frontend (sin SVG)
+                $permitidas = ['pdf', 'doc', 'docx', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'avif', 'xlsx', 'xls', 'zip'];
+                if (in_array($extension, $permitidas, true)) {
+                    $path = Storage::disk('public')->putFile('informes_finales/anexos', $archivo);
+                    if (is_string($path) && $path !== '') {
+                        $urls[] = [
+                            'nombre' => $archivo->getClientOriginalName(),
+                            'url'    => "/api/storage/{$path}",
+                            'tipo'   => $extension,
+                            'tamano' => $archivo->getSize(),
+                        ];
+                    }
                 }
             }
         }
@@ -645,13 +985,10 @@ class InformeFinalController extends Controller
         // 2. Anexos enviados como array de objetos o URLs directas
         if ($request->has('anexos') && is_array($request->anexos)) {
             foreach ($request->anexos as $index => $item) {
-                // Base64
-                if (is_string($item) && preg_match('#^data:(image|application)/(\w+);base64,#i', $item, $matches)) {
-                    $ext = strtolower($matches[2]);
-                    if ($ext === 'vnd.openxmlformats-officedocument.wordprocessingml.document') $ext = 'docx';
-                    if ($ext === 'msword') $ext = 'doc';
-
-                    $decoded = base64_decode(preg_replace('#^data:[^;]+;base64,#i', '', $item));
+                if (is_string($item) && str_starts_with(strtolower($item), 'data:')) {
+                    $parsedBase64 = $this->parsearAnexoBase64Seguro($item);
+                    $ext = $parsedBase64['ext'];
+                    $decoded = $parsedBase64['binary'];
                     $filename = 'anexo_' . time() . "_{$index}." . $ext;
                     $path = "informes_finales/anexos/{$filename}";
                     Storage::disk('public')->put($path, $decoded);
@@ -661,15 +998,21 @@ class InformeFinalController extends Controller
                         'tipo'   => $ext,
                         'tamano' => strlen($decoded),
                     ];
-                } elseif (is_array($item) && isset($item['url'])) {
-                    // Ya formateado como objeto de anexo
-                    $urls[] = $item;
-                } elseif (is_string($item) && !empty($item)) {
-                    $urls[] = [
-                        'nombre' => basename($item),
-                        'url'    => $item,
-                        'tipo'   => pathinfo($item, PATHINFO_EXTENSION) ?: 'archivo',
-                    ];
+                } elseif (is_array($item) && isset($item['url']) && is_string($item['url'])) {
+                    $urlNormalizada = $this->normalizarUrlAnexoParaComparacion($item['url']);
+                    if (isset($existentesMap[$urlNormalizada]) || $this->esUrlAnexoPermitida($urlNormalizada)) {
+                        $item['url'] = $urlNormalizada;
+                        $urls[] = $item;
+                    }
+                } elseif (is_string($item)) {
+                    $urlNormalizada = $this->normalizarUrlAnexoParaComparacion($item);
+                    if (isset($existentesMap[$urlNormalizada]) || $this->esUrlAnexoPermitida($urlNormalizada)) {
+                        $urls[] = [
+                            'nombre' => basename(parse_url($urlNormalizada, PHP_URL_PATH) ?: $urlNormalizada),
+                            'url'    => $urlNormalizada,
+                            'tipo'   => pathinfo(parse_url($urlNormalizada, PHP_URL_PATH) ?: '', PATHINFO_EXTENSION) ?: 'archivo',
+                        ];
+                    }
                 }
             }
         }
@@ -678,6 +1021,11 @@ class InformeFinalController extends Controller
         $unicos = [];
         $urlsFinales = [];
         foreach ($urls as $u) {
+            if (is_array($u) && isset($u['url']) && is_string($u['url'])) {
+                $u['url'] = $this->normalizarUrlAnexoParaComparacion($u['url']);
+            } elseif (is_string($u)) {
+                $u = $this->normalizarUrlAnexoParaComparacion($u);
+            }
             $clave = is_array($u) ? ($u['url'] ?? json_encode($u)) : (string)$u;
             if (!isset($unicos[$clave])) {
                 $unicos[$clave] = true;
@@ -727,7 +1075,7 @@ class InformeFinalController extends Controller
                 $mes = (int)$p[1];
             }
         }
-        if (!$mes && $rep->mes) {
+        if ($mes === 0 && !empty($rep->mes)) {
             $m = strtolower(trim((string)$rep->mes));
             foreach ($mesesNum as $k => $v) {
                 if (str_starts_with($m, $k)) { $mes = $v; break; }
@@ -776,23 +1124,27 @@ class InformeFinalController extends Controller
             $esEnvio = ($informe->estado === 'Enviado');
             $tituloProgreso = $esEnvio ? 'Envío de Informe Final' : 'Creación de Informe Final';
             HistorialProgreso::registrar(
-                userId: $userId,
-                categoria: 'reportes',
-                titulo: $tituloProgreso,
-                descripcion: 'Se ha enviado el informe final',
-                accionTexto: 'Ver informe final',
-                accionUrl: '/reportes/informe-final/' . $informe->id,
-                progreso: 100
+                $userId,
+                'reportes',
+                $tituloProgreso,
+                [
+                    'descripcion' => 'Se ha enviado el informe final',
+                    'accion_texto' => 'Ver informe final',
+                    'accion_url' => '/reportes/informe-final/' . $informe->id,
+                    'progreso' => 100,
+                ]
             );
 
             Notificacion::crearNotificacion(
-                userId: $userId,
-                titulo: 'Informe final enviado',
-                mensaje: "Tu informe final para {$informe->institucion} ha sido enviado de manera exitosa y se encuentra en revisión.",
-                tipo: 'reporte',
-                origenTipo: 'sistema',
-                remitenteNombre: 'Notificaciones',
-                enlace: '/reportes/informe-final/' . $informe->id
+                $userId,
+                'Informe final enviado',
+                "Tu informe final para {$informe->institucion} ha sido enviado de manera exitosa y se encuentra en revisión.",
+                [
+                    'tipo' => 'reporte',
+                    'origen_tipo' => 'sistema',
+                    'remitente_nombre' => 'Notificaciones',
+                    'enlace' => '/reportes/informe-final/' . $informe->id,
+                ]
             );
         } catch (\Throwable $e) {
             Log::warning('No se pudo registrar notificación/historial para informe final: ' . $e->getMessage());

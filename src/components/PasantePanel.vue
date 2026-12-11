@@ -1,6 +1,17 @@
 <script setup>
 import { authStorage } from '../utils/storage'
 import { logger } from '../utils/logger'
+import { normalizarUrlFoto } from '../utils/url'
+import { mapPathToItem, resolverNavegacionPanel } from '../utils/routing'
+import { navegarHistorial } from '../utils/navegacion'
+import {
+  construirNombreCompletoUsuario,
+  construirConfigContadorNotificaciones,
+  construirConfigRespaldoNotificaciones,
+  asegurarEstructuraFases,
+  calcularEstadosDesdeRespuestas,
+  extraerFotoCvSettled
+} from '../utils/pasantia'
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import axios from 'axios'
 
@@ -36,23 +47,8 @@ const primerNombre = computed(() => {
 })
 
 const nombreCompleto = computed(() => {
-  if (usuario.value?.nombre_completo) return usuario.value.nombre_completo
-  const n = usuario.value?.nombres || usuario.value?.nombre || ''
-  const a = usuario.value?.apellidos || usuario.value?.apellido || ''
-  const full = `${n} ${a}`.trim()
-  return full || 'Usuario'
+  return construirNombreCompletoUsuario(usuario.value)
 })
-
-const normalizarUrlFoto = (url) => {
-  if (!url) return ''
-  if (url.startsWith('data:') || url.startsWith('http://') || url.startsWith('https://')) return url
-  if (url.startsWith('/api/storage/')) return url
-  if (url.startsWith('api/storage/')) return '/' + url
-  if (url.startsWith('/storage/')) return '/api' + url
-  if (url.startsWith('storage/')) return '/api/' + url
-  if (url.startsWith('/')) return url
-  return '/api/storage/' + url
-}
 
 const imgErrorPasante = ref(false)
 
@@ -65,53 +61,37 @@ const fotoUsuario = computed(() => {
 const notificacionesNoLeidas = ref(0)
 let intervalNotificaciones = null
 
+const consultarContadorRespaldo = async (errorPrincipal) => {
+  try {
+    const respaldoConfig = construirConfigRespaldoNotificaciones(usuario.value, authStorage.getToken())
+    const resFallback = await axios.get('/api/notificaciones', respaldoConfig)
+    if (typeof resFallback.data?.no_leidas_count === 'number') {
+      notificacionesNoLeidas.value = resFallback.data.no_leidas_count
+    }
+  } catch (error) {
+    logger.warn('Error al consultar contador de notificaciones:', errorPrincipal?.message, error?.message)
+  }
+}
+
 const cargarContadorNotificaciones = async (conteoDirecto = null) => {
   if (typeof conteoDirecto === 'number') {
     notificacionesNoLeidas.value = conteoDirecto
     return
   }
 
+  const preparacion = construirConfigContadorNotificaciones(usuario.value, authStorage.getToken())
+  if (!preparacion.valido) {
+    notificacionesNoLeidas.value = 0
+    return
+  }
+
   try {
-    const userId = usuario.value?.id || usuario.value?.user_id
-    const correo = usuario.value?.correo || usuario.value?.email || ''
-    if (!userId && !correo) {
-      notificacionesNoLeidas.value = 0
-      return
-    }
-
-    const token = authStorage.getToken()
-    const config = {
-      params: {}
-    }
-    if (userId) config.params.user_id = userId
-    if (correo) config.params.correo = correo
-    if (token) {
-      config.headers = {
-        Authorization: `Bearer ${token}`,
-        'X-User-Id': userId
-      }
-    }
-
-    // Usar endpoint liviano /api/notificaciones/contador
-    const res = await axios.get('/api/notificaciones/contador', config)
-    if (res.data && typeof res.data.no_leidas_count === 'number') {
-      notificacionesNoLeidas.value = res.data.no_leidas_count
-    } else {
-      notificacionesNoLeidas.value = 0
-    }
+    const res = await axios.get('/api/notificaciones/contador', preparacion.config)
+    notificacionesNoLeidas.value = typeof res.data?.no_leidas_count === 'number'
+      ? res.data.no_leidas_count
+      : 0
   } catch (error) {
-    // Respaldo consultando /api/notificaciones con limit 1
-    try {
-      const userId = usuario.value?.id || usuario.value?.user_id
-      const resFallback = await axios.get('/api/notificaciones', { 
-        params: { user_id: userId, limit: 1 } 
-      })
-      if (resFallback.data && typeof resFallback.data.no_leidas_count === 'number') {
-        notificacionesNoLeidas.value = resFallback.data.no_leidas_count
-      }
-    } catch (e) {
-      logger.warn('Error al consultar contador de notificaciones:', error?.message)
-    }
+    await consultarContadorRespaldo(error)
   }
 }
 
@@ -140,6 +120,50 @@ const pasantidaInfo = ref({
   }
 })
 
+const actualizarUsuarioDesdeRespuesta = (datosUsuario) => {
+  if (!datosUsuario) return
+  usuario.value = { ...usuario.value, ...datosUsuario }
+  if (usuario.value.foto || usuario.value.foto_url) {
+    imgErrorPasante.value = false
+  }
+  localStorage.setItem('genesis_usuario', JSON.stringify(usuario.value))
+}
+
+const sincronizarFasesEnVivo = async (userId, correo, headers) => {
+  try {
+    const [cvRes, repRes, infRes] = await Promise.allSettled([
+      axios.get(`/api/cv/obtener/${userId}`, { params: { correo }, headers }),
+      axios.get('/api/reportes', { params: { user_id: userId }, headers }),
+      axios.get('/api/informes-finales', { params: { user_id: userId }, headers })
+    ])
+
+    const fotoNorm = extraerFotoCvSettled(cvRes, normalizarUrlFoto)
+    if (fotoNorm) {
+      usuario.value.foto = fotoNorm
+      usuario.value.foto_url = fotoNorm
+      imgErrorPasante.value = false
+      localStorage.setItem('genesis_usuario', JSON.stringify(usuario.value))
+    }
+
+    pasantidaInfo.value.fases = asegurarEstructuraFases(pasantidaInfo.value.fases)
+    const fases = pasantidaInfo.value.fases
+    const estados = calcularEstadosDesdeRespuestas({
+      cvRes,
+      repRes,
+      infRes,
+      fases,
+      hasLocalCv: Boolean(localStorage.getItem('genesis_cv'))
+    })
+
+    fases.fase_1.estado = estados.fase_1
+    fases.fase_2.estado = estados.fase_2
+    fases.fase_3.estado = estados.fase_3
+    fases.fase_4.estado = estados.fase_4
+  } catch (eLive) {
+    logger.warn('Error al verificar estado en vivo:', eLive)
+  }
+}
+
 // Cargar estado de la pasantía y datos frescos del usuario desde la API con reactividad en vivo
 const cargarEstadoPasantia = async () => {
   try {
@@ -149,106 +173,19 @@ const cargarEstadoPasantia = async () => {
     const headers = token ? { Authorization: `Bearer ${token}` } : {}
 
     const res = await axios.get('/api/pasante/estado', {
-      params: { 
-        user_id: userId,
-        correo
-      },
+      params: { user_id: userId, correo },
       headers
     })
-    if (res.data) {
-      if (res.data.pasantia && res.data.pasantia.fases) {
-        pasantidaInfo.value = res.data.pasantia
-      }
-      if (res.data.usuario) {
-        usuario.value = { ...usuario.value, ...res.data.usuario }
-        if (usuario.value.foto || usuario.value.foto_url) {
-          imgErrorPasante.value = false
-        }
-        localStorage.setItem('genesis_usuario', JSON.stringify(usuario.value))
-      }
+
+    if (res.data?.pasantia?.fases) {
+      pasantidaInfo.value = res.data.pasantia
     }
+    actualizarUsuarioDesdeRespuesta(res.data?.usuario)
 
-    // Comprobación adicional en vivo (para cambios inmediatos entre componentes)
-    try {
-      const [cvRes, repRes, infRes] = await Promise.allSettled([
-        axios.get(`/api/cv/obtener/${userId}`, { params: { correo }, headers }),
-        axios.get('/api/reportes', { params: { user_id: userId }, headers }),
-        axios.get('/api/informes-finales', { params: { user_id: userId }, headers })
-      ])
-
-      const tieneCv = (cvRes.status === 'fulfilled' && cvRes.value?.data?.cvs && cvRes.value.data.cvs.length > 0)
-        || !!localStorage.getItem('genesis_cv')
-        || pasantidaInfo.value?.fases?.fase_1?.estado === 'completado'
-
-      if (cvRes.status === 'fulfilled' && cvRes.value?.data?.cvs && cvRes.value.data.cvs.length > 0) {
-        const cv = cvRes.value.data.cvs[0]
-        const fotoBD = cv.foto_url || cv.foto || cv.avatar
-        if (fotoBD) {
-          const fotoNorm = normalizarUrlFoto(fotoBD)
-          usuario.value.foto = fotoNorm
-          usuario.value.foto_url = fotoNorm
-          imgErrorPasante.value = false
-          localStorage.setItem('genesis_usuario', JSON.stringify(usuario.value))
-        }
-      }
-
-      const listaReportes = (repRes.status === 'fulfilled' && Array.isArray(repRes.value?.data?.data))
-        ? repRes.value.data.data
-        : []
-      const tieneReporte = listaReportes.length > 0 || pasantidaInfo.value?.fases?.fase_2?.estado === 'completado'
-
-      const listaInformes = (infRes.status === 'fulfilled' && Array.isArray(infRes.value?.data?.data))
-        ? infRes.value.data.data
-        : []
-      const tieneInformeFinal = listaInformes.length > 0 
-        || pasantidaInfo.value?.fases?.fase_4?.estado === 'en_revision' 
-        || pasantidaInfo.value?.fases?.fase_4?.estado === 'completado'
-
-      // Aplicar coherencia en vivo de estados y colores según especificación:
-      // - Inicial: Todas en grises y pendientes.
-      // - Al crear CV: Fase 1 completado (verde).
-      // - Al crear reporte por 1ra vez: Fase 2 completado (verde), Fase 3 completado (amarillo en revisión).
-      // - Al subir reporte final: Fase 3 completado (verde), Fase 4 completado (amarillo en revisión).
-      if (!pasantidaInfo.value.fases) {
-        pasantidaInfo.value.fases = {
-          fase_1: { nombre: 'Fase 1: Currículum', estado: 'pendiente' },
-          fase_2: { nombre: 'Fase 2: Aceptado', estado: 'pendiente' },
-          fase_3: { nombre: 'Fase 3: Prácticas', estado: 'pendiente' },
-          fase_4: { nombre: 'Fase 4: Informe final', estado: 'pendiente' }
-        }
-      }
-
-      pasantidaInfo.value.fases.fase_1.estado = tieneCv ? 'completado' : 'pendiente'
-      pasantidaInfo.value.fases.fase_2.estado = (tieneReporte || tieneInformeFinal) ? 'completado' : 'pendiente'
-
-      if (tieneInformeFinal) {
-        pasantidaInfo.value.fases.fase_3.estado = 'completado'
-        pasantidaInfo.value.fases.fase_4.estado = 'en_revision'
-      } else if (tieneReporte) {
-        pasantidaInfo.value.fases.fase_3.estado = 'en_revision'
-        pasantidaInfo.value.fases.fase_4.estado = 'pendiente'
-      } else {
-        pasantidaInfo.value.fases.fase_3.estado = 'pendiente'
-        pasantidaInfo.value.fases.fase_4.estado = 'pendiente'
-      }
-    } catch (eLive) {
-      logger.warn('Error al verificar estado en vivo:', eLive)
-    }
+    await sincronizarFasesEnVivo(userId, correo, headers)
   } catch (err) {
     logger.warn('Usando estado inicial de pasantía:', err)
   }
-}
-
-const mapPathToItem = (path) => {
-  if (path.includes('/perfil')) return 'perfil'
-  if (path.includes('/portafolio')) return 'portafolio'
-  if (path.includes('/reportes') || path.includes('/reporte')) return 'reportes'
-  if (path.includes('/historial')) return 'historial'
-  if (path.includes('/ia')) return 'ia'
-  if (path.includes('/configuracion')) return 'configuracion'
-  if (path.includes('/notificaciones') || path.includes('/notificacion')) return 'notificaciones'
-  if (path.includes('/cv')) return 'cv'
-  return 'inicio'
 }
 
 const reportesInformeFinalId = ref(null)
@@ -256,45 +193,29 @@ const reportesDetalleId = ref(null)
 let canalNotifPanel = null
 
 const navegarA = (item, subvista = null, targetId = null) => {
-  itemActivo.value = item
-  if (item === 'reportes') {
-    if (subvista === 'informe_final' || localStorage.getItem('genesis_crear_informe_final') === 'true') {
-      reportesVistaInicial.value = 'informe_final'
-      reportesInformeFinalId.value = null
-      reportesDetalleId.value = null
-      localStorage.removeItem('genesis_crear_informe_final')
-    } else if (subvista === 'informe_final_detalle' || localStorage.getItem('genesis_ver_informe_final') === 'true') {
-      reportesVistaInicial.value = 'informe_final_detalle'
-      reportesInformeFinalId.value = targetId || localStorage.getItem('genesis_ver_informe_final_id') || null
-      reportesDetalleId.value = null
-    } else if (subvista === 'detalle' || targetId || localStorage.getItem('genesis_ver_reporte_id')) {
-      reportesVistaInicial.value = 'detalle'
-      reportesDetalleId.value = targetId || localStorage.getItem('genesis_ver_reporte_id') || null
-      reportesInformeFinalId.value = null
-    } else {
-      reportesVistaInicial.value = 'tabla'
-      reportesInformeFinalId.value = null
-      reportesDetalleId.value = null
+  const nav = resolverNavegacionPanel({
+    item,
+    subvista,
+    targetId,
+    currentPath: window.location.pathname,
+    flagsStorage: {
+      crearInformeFlag: localStorage.getItem('genesis_crear_informe_final'),
+      verInformeFlag: localStorage.getItem('genesis_ver_informe_final'),
+      verInformeId: localStorage.getItem('genesis_ver_informe_final_id'),
+      verReporteId: localStorage.getItem('genesis_ver_reporte_id')
     }
-  } else {
-    reportesVistaInicial.value = 'tabla'
-    reportesInformeFinalId.value = null
-    reportesDetalleId.value = null
-  }
-  const currentPath = window.location.pathname
-  let basePath = '/pasante'
+  })
 
-  if (currentPath.includes('/estudiante')) {
-    basePath = '/estudiante'
-  } else if (currentPath.includes('/pasante')) {
-    basePath = '/pasante'
-  } else if (currentPath.includes('/panel-pasante')) {
-    basePath = '/panel-pasante'
-  }
+  itemActivo.value = nav.itemActivo
+  reportesVistaInicial.value = nav.reportesVistaInicial
+  reportesInformeFinalId.value = nav.reportesInformeFinalId
+  reportesDetalleId.value = nav.reportesDetalleId
 
-  const targetPath = item === 'inicio' ? basePath : `${basePath}/${item}`
-  if (window.location.pathname !== targetPath) {
-    window.history.pushState({ item }, '', targetPath)
+  if (nav.consumirCrearInformeFinal) {
+    localStorage.removeItem('genesis_crear_informe_final')
+  }
+  if (window.location.pathname !== nav.targetPath) {
+    navegarHistorial(nav.targetPath, { item })
   }
 }
 

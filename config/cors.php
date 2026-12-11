@@ -1,5 +1,22 @@
 <?php
 
+$frontendOrigins = [];
+foreach (explode(',', (string) env('FRONTEND_URL', '')) as $origin) {
+    $normalizado = rtrim(trim($origin), '/');
+    if ($normalizado !== '') {
+        $frontendOrigins[] = $normalizado;
+    }
+}
+
+$localOrigins = env('APP_ENV', 'production') === 'production'
+    ? []
+    : [
+        'http://localhost:5173',
+        'http://127.0.0.1:5173',
+        'http://localhost:8000',
+        'http://127.0.0.1:8000',
+    ];
+
 return [
 
     /*
@@ -19,23 +36,16 @@ return [
 
     'allowed_methods' => ['*'],
 
-    'allowed_origins' => [
-        'https://genesis-profesional-ugb.netlify.app',
-        'http://localhost:5173',
-        'http://localhost:8000',
-    ],
+    'allowed_origins' => array_values(array_unique(array_merge($frontendOrigins, $localOrigins))),
 
-    'allowed_origins_patterns' => [
-        '#^https://.*--genesis-profesional-ugb\.netlify\.app$#',
-    ],
+    'allowed_origins_patterns' => [],
 
     'allowed_headers' => ['*'],
 
-    'exposed_headers' => [],
+    'exposed_headers' => ['ETag'],
 
     'max_age' => 0,
 
     'supports_credentials' => true,
 
 ];
-

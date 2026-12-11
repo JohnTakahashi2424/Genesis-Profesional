@@ -9,17 +9,52 @@ use Illuminate\Support\Facades\Log;
 class PortafolioController extends Controller
 {
     /**
-     * Obtener el ID del usuario autenticado o solicitado
+     * Normaliza un enlace de portafolio anteponiendo https:// solo si no tiene esquema explícito ni prefijos inseguros.
      */
-    protected function getUserId(Request $request)
+    private function normalizarLinkPortafolio(?string $raw): ?string
     {
-        $jwtUser = $request->attributes->get('jwt_user');
-        return $jwtUser->id 
-            ?? $request->user()?->id
-            ?? $request->input('usuario_id') 
-            ?? $request->query('usuario_id') 
-            ?? $request->query('user_id') 
-            ?? $request->header('X-User-Id');
+        if ($raw === null) {
+            return null;
+        }
+        $trimmed = trim($raw);
+        if ($trimmed === '') {
+            return '';
+        }
+        if (
+            preg_match('/[\x00-\x1F\x7F]/', $trimmed)
+            || preg_match('/^[a-z][a-z0-9+.-]*:/i', $trimmed)
+            || str_starts_with($trimmed, '//')
+            || str_starts_with($trimmed, '/')
+            || str_starts_with($trimmed, '\\')
+        ) {
+            return $trimmed;
+        }
+        return 'https://' . $trimmed;
+    }
+
+    /**
+     * Prepara los campos de enlace de la petición antes de validar con url:http,https.
+     */
+    private function prepararLinksParaValidacion(Request $request): void
+    {
+        $datos = [];
+        if ($request->has('link') && is_string($request->input('link'))) {
+            $datos['link'] = $this->normalizarLinkPortafolio($request->input('link'));
+        }
+        if ($request->has('link_portafolio') && is_string($request->input('link_portafolio'))) {
+            $datos['link_portafolio'] = $this->normalizarLinkPortafolio($request->input('link_portafolio'));
+        }
+        if (!empty($datos)) {
+            $request->merge($datos);
+        }
+    }
+
+    /**
+     * Obtener el ID del usuario autenticado exclusivamente desde el token JWT.
+     */
+    protected function getUserId(Request $request): ?int
+    {
+        return $this->obtenerUsuarioIdJwt($request);
     }
 
     /**
@@ -31,7 +66,7 @@ class PortafolioController extends Controller
         try {
             $userId = $this->getUserId($request);
 
-            if (!$userId) {
+            if ($userId === null) {
                 return response()->json([
                     'status' => 'error',
                     'mensaje' => 'Usuario no autenticado o no especificado.',
@@ -66,16 +101,18 @@ class PortafolioController extends Controller
      */
     public function store(Request $request)
     {
+        $this->prepararLinksParaValidacion($request);
+
         $request->validate([
             'titulo' => 'required|string|max:255',
-            'link' => 'nullable|string|max:500',
-            'link_portafolio' => 'nullable|string|max:500',
+            'link' => 'nullable|string|url:http,https|max:500',
+            'link_portafolio' => 'nullable|string|url:http,https|max:500',
         ]);
 
         try {
             $userId = $this->getUserId($request);
 
-            if (!$userId) {
+            if ($userId === null) {
                 return response()->json([
                     'status' => 'error',
                     'mensaje' => 'Usuario no autenticado o no especificado.'
@@ -122,28 +159,31 @@ class PortafolioController extends Controller
      */
     public function update(Request $request, $id)
     {
+        $this->prepararLinksParaValidacion($request);
+
         $request->validate([
             'titulo' => 'required|string|max:255',
-            'link' => 'nullable|string|max:500',
-            'link_portafolio' => 'nullable|string|max:500',
+            'link' => 'nullable|string|url:http,https|max:500',
+            'link_portafolio' => 'nullable|string|url:http,https|max:500',
         ]);
 
         try {
             $userId = $this->getUserId($request);
+            if ($userId === null) {
+                return $this->respuestaNoAutenticado('Usuario no autenticado.');
+            }
 
-            $portafolio = Portafolio::where('id', $id)
-                ->where(function ($query) use ($userId) {
-                    if ($userId) {
-                        $query->where('usuario_id', $userId);
-                    }
-                })
-                ->first();
+            $portafolio = Portafolio::find($id);
 
-            if (!$portafolio) {
+            if ($portafolio === null) {
                 return response()->json([
                     'status' => 'error',
                     'mensaje' => 'Enlace de portafolio no encontrado.'
                 ], 404);
+            }
+
+            if ((int) $portafolio->usuario_id !== $userId) {
+                return $this->respuestaNoAutorizado('No tienes permiso para modificar este enlace de portafolio.');
             }
 
             $link = $request->filled('link') 
@@ -181,20 +221,21 @@ class PortafolioController extends Controller
     {
         try {
             $userId = $this->getUserId($request);
+            if ($userId === null) {
+                return $this->respuestaNoAutenticado('Usuario no autenticado.');
+            }
 
-            $portafolio = Portafolio::where('id', $id)
-                ->where(function ($query) use ($userId) {
-                    if ($userId) {
-                        $query->where('usuario_id', $userId);
-                    }
-                })
-                ->first();
+            $portafolio = Portafolio::find($id);
 
-            if (!$portafolio) {
+            if ($portafolio === null) {
                 return response()->json([
                     'status' => 'error',
                     'mensaje' => 'Enlace de portafolio no encontrado.'
                 ], 404);
+            }
+
+            if ((int) $portafolio->usuario_id !== $userId) {
+                return $this->respuestaNoAutorizado('No tienes permiso para eliminar este enlace de portafolio.');
             }
 
             $portafolio->delete();
@@ -219,10 +260,20 @@ class PortafolioController extends Controller
      * Métodos heredados para retrocompatibilidad
      * GET /api/portafolio/obtener/{usuarioId}
      */
-    public function obtener($usuarioId)
+    public function obtener(Request $request, $usuarioId)
     {
+        $authUserId = $this->getUserId($request);
+        if ($authUserId === null) {
+            return $this->respuestaNoAutenticado('Usuario no autenticado.');
+        }
+
+        $targetUsuarioId = (int) $usuarioId;
+        if (!$this->puedeAccederARecurso($request, $targetUsuarioId)) {
+            return $this->respuestaNoAutorizado('No tienes permiso para consultar el portafolio de otro usuario.');
+        }
+
         try {
-            $portafolio = Portafolio::where('usuario_id', $usuarioId)->first();
+            $portafolio = Portafolio::where('usuario_id', $targetUsuarioId)->first();
 
             return response()->json([
                 'status' => 'success',
@@ -231,7 +282,7 @@ class PortafolioController extends Controller
             ], 200);
         } catch (\Throwable $e) {
             Log::error('Error al obtener portafolio: ' . $e->getMessage(), [
-                'usuario_id' => $usuarioId,
+                'usuario_id' => $targetUsuarioId,
             ]);
 
             return response()->json([
@@ -248,19 +299,30 @@ class PortafolioController extends Controller
      */
     public function guardar(Request $request)
     {
+        $authUserId = $this->getUserId($request);
+        if ($authUserId === null) {
+            return $this->respuestaNoAutenticado('Usuario no autenticado.');
+        }
+
+        $this->prepararLinksParaValidacion($request);
+
         $request->validate([
-            'usuario_id' => 'required',
-            'link_portafolio' => 'nullable|string|max:500',
+            'usuario_id' => 'nullable|integer',
+            'link_portafolio' => 'nullable|string|url:http,https|max:500',
         ]);
 
+        if ($request->filled('usuario_id') && (int) $request->input('usuario_id') !== $authUserId) {
+            return $this->respuestaNoAutorizado('No tienes permiso para modificar el portafolio de otro usuario.');
+        }
+
         try {
-            $usuarioId = $request->usuario_id;
+            $usuarioId = $authUserId;
             $link = $request->filled('link_portafolio') ? trim($request->link_portafolio) : null;
             $titulo = $request->input('titulo', 'My portafolio');
 
             $portafolio = Portafolio::where('usuario_id', $usuarioId)->first();
 
-            if ($portafolio) {
+            if ($portafolio !== null) {
                 $portafolio->update([
                     'titulo' => $titulo,
                     'link_portafolio' => $link

@@ -5,6 +5,9 @@ import { ref, onMounted } from 'vue'
 import { logger } from '../utils/logger'
 import axios from 'axios'
 import CvModulo from './CvModulo.vue'
+import { normalizarUrlFoto, descargarUrlSegura } from '../utils/url'
+import { construirPerfilInicial } from '../utils/perfil'
+import { mostrarAviso } from '../utils/avisos'
 
 const emit = defineEmits(['volver'])
 
@@ -16,44 +19,12 @@ const editandoCv = ref(false)
 const cargando = ref(false)
 const cvRaw = ref(null)
 
-const normalizarUrlFoto = (url) => {
-  if (!url) return ''
-  if (url.startsWith('data:') || url.startsWith('http://') || url.startsWith('https://')) return url
-  if (url.startsWith('/api/storage/')) return url
-  if (url.startsWith('api/storage/')) return '/' + url
-  if (url.startsWith('/storage/')) return '/api' + url
-  if (url.startsWith('storage/')) return '/api/' + url
-  if (url.startsWith('/')) return url
-  return '/api/storage/' + url
-}
-
 const getAuthHeaders = () => {
   const token = authStorage.getToken()
   return token ? { Authorization: `Bearer ${token}` } : {}
 }
 
-const fotoInicial = normalizarUrlFoto(usuario.value?.foto || usuario.value?.foto_url || usuario.value?.avatar || '')
-const nombreInicial = usuario.value?.nombre_completo || ((usuario.value?.nombres || '') + ' ' + (usuario.value?.apellidos || '')).trim() || usuario.value?.nombre || 'Estudiante Pasante'
-const emailInicial = usuario.value?.correo || usuario.value?.email || ''
-
-const perfilData = ref({
-  fotoUrl: fotoInicial,
-  nombre: nombreInicial,
-  profesion: usuario.value?.carrera || '',
-  direccion: usuario.value?.direccion || '',
-  email: emailInicial,
-  telefono: usuario.value?.telefono || '',
-  educacion: usuario.value?.carrera ? `Estudiante de ${usuario.value.carrera}` : '',
-  idiomas: '',
-  sobreMi: '',
-  conocimientos: '',
-  valores: '',
-  objetivo: '',
-  habilidades: '',
-  certificados: '',
-  logros: '',
-  proyectos: ''
-})
+const perfilData = ref(construirPerfilInicial(usuario.value, normalizarUrlFoto))
 
 const formatTexto = (val) => {
   if (!val) return ''
@@ -62,7 +33,10 @@ const formatTexto = (val) => {
       const parsed = JSON.parse(val)
       if (Array.isArray(parsed)) return parsed.join('\n')
       if (typeof parsed === 'string') return parsed
-    } catch (e) {
+    } catch (error) {
+      if (error instanceof SyntaxError) {
+        return val
+      }
       return val
     }
     return val
@@ -73,6 +47,47 @@ const formatTexto = (val) => {
 
 const imgError = ref(false)
 
+const CAMPOS_PERFIL_CV = [
+  { destino: 'nombre', claves: ['nombre_completo'], formatear: false },
+  { destino: 'profesion', claves: ['profesion'], formatear: false },
+  { destino: 'direccion', claves: ['direccion'], formatear: false },
+  { destino: 'email', claves: ['correo', 'email'], formatear: false },
+  { destino: 'telefono', claves: ['telefono'], formatear: false },
+  { destino: 'educacion', claves: ['educacion'], formatear: true },
+  { destino: 'idiomas', claves: ['idiomas'], formatear: true },
+  { destino: 'sobreMi', claves: ['sobre_mi'], formatear: false },
+  { destino: 'conocimientos', claves: ['conocimientos'], formatear: true },
+  { destino: 'valores', claves: ['valores', 'valores_profesionales'], formatear: true },
+  { destino: 'objetivo', claves: ['objetivo'], formatear: false },
+  { destino: 'habilidades', claves: ['habilidades'], formatear: true },
+  { destino: 'certificados', claves: ['certificados', 'certificaciones'], formatear: true },
+  { destino: 'logros', claves: ['logros'], formatear: true },
+  { destino: 'proyectos', claves: ['proyectos_sociales', 'proyectos'], formatear: true }
+]
+
+const obtenerPrimerValor = (origen, claves) => {
+  for (const clave of claves) {
+    if (origen[clave]) return origen[clave]
+  }
+  return ''
+}
+
+const aplicarCvReciente = (cvReciente) => {
+  cvRaw.value = cvReciente
+  const fotoBD = obtenerPrimerValor(cvReciente, ['foto_url', 'foto', 'avatar'])
+    || obtenerPrimerValor(usuario.value || {}, ['foto', 'foto_url', 'avatar'])
+  if (fotoBD) {
+    perfilData.value.fotoUrl = normalizarUrlFoto(fotoBD)
+  }
+
+  for (const campo of CAMPOS_PERFIL_CV) {
+    const valor = obtenerPrimerValor(cvReciente, campo.claves)
+    if (valor) {
+      perfilData.value[campo.destino] = campo.formatear ? formatTexto(valor) : valor
+    }
+  }
+}
+
 // Cargar CV mas reciente del usuario
 const cargarCvPerfil = async () => {
   cargando.value = true
@@ -80,46 +95,27 @@ const cargarCvPerfil = async () => {
   try {
     const userId = usuario.value.id || usuario.value.user_id || 0
     const correo = usuario.value.correo || usuario.value.email || ''
+    const endpoint = '/api/cv/obtener/' + encodeURIComponent(userId)
 
-    const res = await axios.get(`/api/cv/obtener/${userId}`, {
+    const res = await axios.get(endpoint, {
       headers: getAuthHeaders(),
       params: { correo }
     })
-    if (res.data && res.data.cvs && res.data.cvs.length > 0) {
-      const cvReciente = res.data.cvs[0]
-      cvRaw.value = cvReciente
-      
-      if (cvReciente.nombre_completo) perfilData.value.nombre = cvReciente.nombre_completo
-      if (cvReciente.profesion) perfilData.value.profesion = cvReciente.profesion
-      
-      const fotoBD = cvReciente.foto_url || cvReciente.foto || cvReciente.avatar || usuario.value?.foto || usuario.value?.foto_url || usuario.value?.avatar
-      if (fotoBD) perfilData.value.fotoUrl = normalizarUrlFoto(fotoBD)
-
-      if (cvReciente.direccion) perfilData.value.direccion = cvReciente.direccion
-      if (cvReciente.correo || cvReciente.email) perfilData.value.email = cvReciente.correo || cvReciente.email
-      if (cvReciente.telefono) perfilData.value.telefono = cvReciente.telefono
-      if (cvReciente.educacion) perfilData.value.educacion = formatTexto(cvReciente.educacion)
-      if (cvReciente.idiomas) perfilData.value.idiomas = formatTexto(cvReciente.idiomas)
-      if (cvReciente.sobre_mi) perfilData.value.sobreMi = cvReciente.sobre_mi
-
-      if (cvReciente.conocimientos) perfilData.value.conocimientos = formatTexto(cvReciente.conocimientos)
-      if (cvReciente.valores || cvReciente.valores_profesionales) {
-        perfilData.value.valores = formatTexto(cvReciente.valores || cvReciente.valores_profesionales)
-      }
-      if (cvReciente.objetivo) perfilData.value.objetivo = cvReciente.objetivo
-      if (cvReciente.habilidades) perfilData.value.habilidades = formatTexto(cvReciente.habilidades)
-      if (cvReciente.certificados || cvReciente.certificaciones) {
-        perfilData.value.certificados = formatTexto(cvReciente.certificados || cvReciente.certificaciones)
-      }
-      if (cvReciente.logros) perfilData.value.logros = formatTexto(cvReciente.logros)
-      if (cvReciente.proyectos_sociales || cvReciente.proyectos) {
-        perfilData.value.proyectos = formatTexto(cvReciente.proyectos_sociales || cvReciente.proyectos)
-      }
+    if (res.data?.cvs?.length > 0) {
+      aplicarCvReciente(res.data.cvs[0])
     }
   } catch (err) {
     logger.warn('Error al cargar perfil CV:', err)
   } finally {
     cargando.value = false
+  }
+}
+
+const descargarCv = () => {
+  const url = cvRaw.value?.url_publica
+  const nombre = cvRaw.value?.nombre_archivo || ''
+  if (!url || !descargarUrlSegura(url, nombre, { normalizarStorage: true })) {
+    mostrarAviso('Por favor, edite y guarde su CV para generar y descargar el archivo PDF.')
   }
 }
 
@@ -154,19 +150,18 @@ const handleGuardadoExitoso = async () => {
           type="button"
           class="h-[36px] w-[122px] rounded-[10px] border border-gray-800 bg-white hover:bg-gray-50 text-gray-900 text-sm font-medium transition-all shadow-2xs flex items-center justify-center gap-2 cursor-pointer shrink-0"
         >
-          <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"></path>
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 shrink-0 text-current" viewBox="0 0 24 24" fill="none">
+            <path d="M15.8 4.2C16.4 3.6 17.4 3.6 18 4.2L19.8 6C20.4 6.6 20.4 7.6 19.8 8.2L17.5 10.5L13.5 6.5L15.8 4.2Z" fill="currentColor" />
+            <path d="M12.2 7.8L16.2 11.8L6.8 21.2H2.8V17.2L12.2 7.8Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" fill="none" />
+            <path d="M5.5 18.5L7 20" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
           </svg>
           <span>Editar</span>
         </button>
 
         <!-- Botón Descargar (Azul marino oscuro con círculo y flecha abajo) -->
-        <a
-          :href="cvRaw?.url_publica ? normalizarUrlFoto(cvRaw.url_publica) : '#'"
-          :target="cvRaw?.url_publica ? '_blank' : '_self'"
-          rel="noopener noreferrer"
-          :download="cvRaw?.url_publica ? true : false"
-          @click="!cvRaw?.url_publica && alert('Por favor, edite y guarde su CV para generar y descargar el archivo PDF.')"
+        <button
+          type="button"
+          @click="descargarCv"
           class="h-[36px] w-[122px] rounded-[10px] border border-[#010C67] bg-[#010C67] hover:bg-[#00083D] text-white text-sm font-medium transition-all shadow-2xs flex items-center justify-center gap-2 cursor-pointer shrink-0"
         >
           <span>Descargar</span>
@@ -174,7 +169,7 @@ const handleGuardadoExitoso = async () => {
             <circle cx="12" cy="12" r="9" />
             <path d="M12 8v8m-3-3l3 3 3-3" />
           </svg>
-        </a>
+        </button>
       </div>
 
       <!-- ========================================================================= -->

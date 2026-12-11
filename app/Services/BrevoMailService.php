@@ -18,19 +18,59 @@ class BrevoMailService
      * y el consecuente error 504 Gateway Timeout en Netlify.
      * La API REST funciona por HTTPS estándar (puerto 443) y envía en menos de 500 ms.
      */
-    public static function enviarCodigo(string $correoDestino, string $nombreDestino, string $codigo): array
+    public static function enviarCodigoRecuperacion(string $correoDestino, string $nombreDestino, string $codigo): array
     {
-        $apiKey = env('BREVO_API_KEY');
+        return self::enviarCodigoVerificacion($correoDestino, $nombreDestino, $codigo, 'recuperacion');
+    }
+
+    /**
+     * Envía un código de verificación de un solo uso por propósito ('registro' o 'recuperacion').
+     * En entorno local nunca envía correos a direcciones reales: registra el correo en el log.
+     */
+    public static function enviarCodigoVerificacion(
+        string $correoDestino,
+        string $nombreDestino,
+        string $codigo,
+        string $proposito = 'recuperacion'
+    ): array {
+        if (app()->isLocal()) {
+            try {
+                Mail::mailer('log')
+                    ->to($correoDestino, $nombreDestino)
+                    ->send(new CodigoRecuperacionMail($codigo, $nombreDestino));
+
+                Log::info('Código de verificación registrado en log local', [
+                    'destinatario' => $correoDestino,
+                    'proposito' => $proposito,
+                ]);
+
+                return [
+                    'exito' => true,
+                    'metodo' => 'log',
+                ];
+            } catch (\Throwable $e) {
+                Log::error('Error al escribir código de verificación en log local: ' . $e->getMessage());
+
+                return [
+                    'exito' => false,
+                    'metodo' => 'log',
+                    'mensaje' => $e->getMessage(),
+                ];
+            }
+        }
+
+        $apiKey = config('services.brevo.api_key');
+        $asunto = "Código de verificación: {$codigo} - Génesis Profesional";
 
         // 1. MÉTODO RECOMENDADO: API REST de Brevo vía HTTPS (Puerto 443)
         if (!empty($apiKey)) {
             try {
-                $remitenteEmail = env('MAIL_FROM_ADDRESS', 'eme9769@gmail.com');
-                $remitenteNombre = env('MAIL_FROM_NAME', 'Génesis Profesional');
+                $remitenteEmail = config('mail.from.address');
+                $remitenteNombre = config('mail.from.name');
 
                 $htmlContent = view('emails.codigo_recuperacion', [
                     'codigo' => $codigo,
-                    'nombres' => $nombreDestino
+                    'nombres' => $nombreDestino,
                 ])->render();
 
                 $response = Http::timeout(6)
@@ -50,13 +90,14 @@ class BrevoMailService
                                 'name' => $nombreDestino,
                             ]
                         ],
-                        'subject' => 'Código de verificación: ' . $codigo . ' - Génesis Profesional',
+                        'subject' => $asunto,
                         'htmlContent' => $htmlContent,
                     ]);
 
                 if ($response->successful()) {
-                    Log::info('Código de recuperación enviado vía API REST de Brevo (HTTPS)', [
+                    Log::info('Código de verificación enviado vía API REST de Brevo (HTTPS)', [
                         'destinatario' => $correoDestino,
+                        'proposito' => $proposito,
                         'messageId' => $response->json('messageId')
                     ]);
 
@@ -75,13 +116,14 @@ class BrevoMailService
             }
         }
 
-        // 2. MÉTODO SMTP (con timeout corto de 5s para nunca provocar 504 en Netlify)
+        // 2. MÉTODO SMTP (con timeout corto de 5s para nunca provocar 504)
         try {
             Mail::to($correoDestino, $nombreDestino)
                 ->send(new CodigoRecuperacionMail($codigo, $nombreDestino));
 
-            Log::info('Código de recuperación enviado por SMTP', [
+            Log::info('Código de verificación enviado por SMTP', [
                 'destinatario' => $correoDestino,
+                'proposito' => $proposito,
             ]);
 
             return [
@@ -89,8 +131,9 @@ class BrevoMailService
                 'metodo' => 'smtp',
             ];
         } catch (\Throwable $e) {
-            Log::error('Error al enviar código de recuperación por SMTP: ' . $e->getMessage(), [
+            Log::error('Error al enviar código de verificación por SMTP: ' . $e->getMessage(), [
                 'destinatario' => $correoDestino,
+                'proposito' => $proposito,
             ]);
 
             return [

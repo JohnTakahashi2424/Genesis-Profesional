@@ -1,6 +1,12 @@
 <script setup>
-import { ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import authService from '../services/authService'
+import {
+  esCorreoSintaxisValida,
+  esCorreoInstitucionalUgb,
+  ejecutarEnvioLogin,
+  obtenerPropsBotonLogin
+} from '../utils/authForms'
 
 const emit = defineEmits(['close', 'abrir-registro', 'login-exitoso', 'olvide-contrasena'])
 
@@ -12,120 +18,47 @@ const form = ref({
 
 // Estados de interfaz
 const mostrarPassword = ref(false)
-const loading = ref(false)
-const errorCorreo = ref('')
-const errorContrasena = ref('')
-const errorGeneral = ref('')
+const estadoLogin = reactive({
+  loading: false,
+  errorCorreo: '',
+  errorContrasena: '',
+  errorGeneral: ''
+})
+
+const propsBotonLogin = computed(() => obtenerPropsBotonLogin(estadoLogin.loading))
 
 // Validación en vivo del correo institucional
 watch(() => form.value.correo, (nuevoCorreo) => {
   const correoLimpio = (nuevoCorreo || '').trim().toLowerCase()
   if (!correoLimpio) {
-    errorCorreo.value = ''
+    estadoLogin.errorCorreo = ''
     return
   }
-  const regexEmail = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/
-  if (correoLimpio.length > 254 || !regexEmail.test(correoLimpio)) {
-    errorCorreo.value = 'El formato del correo institucional es inválido.'
+  if (!esCorreoSintaxisValida(correoLimpio)) {
+    estadoLogin.errorCorreo = 'El formato del correo institucional es inválido.'
     return
   }
-  if (!correoLimpio.endsWith('@ugb.edu.sv')) {
-    errorCorreo.value = 'El correo debe pertenecer al dominio institucional (@ugb.edu.sv)'
-    return
-  }
-  errorCorreo.value = ''
+  estadoLogin.errorCorreo = esCorreoInstitucionalUgb(correoLimpio)
+    ? ''
+    : 'El correo debe pertenecer al dominio institucional (@ugb.edu.sv)'
 })
 
 // Manejo del envío del formulario y consumo de la API
 const handleLogin = async () => {
-  // Si ya está en proceso de carga, evitar envíos duplicados
-  if (loading.value) return
+  await ejecutarEnvioLogin({
+    formState: form.value,
+    estadoUi: estadoLogin,
+    enviarLogin: (credenciales) => authService.login(credenciales),
+    alExito: (res) => {
+      emit('login-exitoso', res)
 
-  // Limpiar errores previos
-  errorCorreo.value = ''
-  errorContrasena.value = ''
-  errorGeneral.value = ''
-
-  const correoLimpio = form.value.correo.trim().toLowerCase()
-  const pass = form.value.contrasena
-
-  let hayErrores = false
-
-  // 1. Validación de campos obligatorios individuales
-  if (!correoLimpio) {
-    errorCorreo.value = 'Debe completar todos los campos para continuar'
-    hayErrores = true
-  } else {
-    // 2. Validación sintáctica y dominio del correo institucional si fue provisto
-    const regexEmail = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/
-    if (correoLimpio.length > 254 || !regexEmail.test(correoLimpio)) {
-      errorCorreo.value = 'El formato del correo institucional es inválido.'
-      hayErrores = true
-    } else if (!correoLimpio.endsWith('@ugb.edu.sv')) {
-      errorCorreo.value = 'El correo debe pertenecer al dominio institucional (@ugb.edu.sv)'
-      hayErrores = true
-    }
-  }
-
-  if (!pass) {
-    errorContrasena.value = 'Debe completar todos los campos para continuar'
-    hayErrores = true
-  }
-
-  // Si hay algún campo faltante o inválido, detener aquí y no consultar la base de datos
-  if (hayErrores) {
-    return
-  }
-
-  // Una vez cumplidos los campos, se bloquea el botón para no enviar peticiones de más a la db
-  loading.value = true
-
-  try {
-    // Consumo de la API POST /api/auth/login
-    const res = await authService.login({
-      correo: correoLimpio,
-      contrasena: pass
-    })
-
-    emit('login-exitoso', res)
-
-    // Redirección directa al panel institucional (ej. panel del pasante) o cerrar modal
-    if (res.redireccion && window.location.pathname !== res.redireccion) {
-      window.location.href = res.redireccion
-    } else {
-      emit('close')
-    }
-
-  } catch (err) {
-    if (err.response && err.response.data) {
-      const status = err.response.status
-      const data = err.response.data
-
-      if (status === 401) {
-        // Credenciales incorrectas o usuario no encontrado (según Imagen 2)
-        errorContrasena.value = data.mensaje || 'Correo o contraseña incorrectos. Intentalo de nuevo.'
-      } else if (status === 422) {
-        // Fallo de validación en backend
-        if (data.errores) {
-          if (data.errores.correo) errorCorreo.value = data.errores.correo[0]
-          if (data.errores.contrasena) errorContrasena.value = data.errores.contrasena[0]
-        }
-        if (!errorCorreo.value && !errorContrasena.value) {
-          if (!form.value.correo.trim()) errorCorreo.value = data.mensaje || 'Debe completar todos los campos para continuar'
-          if (!form.value.contrasena) errorContrasena.value = data.mensaje || 'Debe completar todos los campos para continuar'
-        }
-      } else if (status === 403) {
-        // Cuenta inactiva
-        errorGeneral.value = data.mensaje || 'La cuenta no se encuentra activa en el sistema.'
+      if (res.redireccion && window.location.pathname !== res.redireccion) {
+        window.location.href = res.redireccion
       } else {
-        errorGeneral.value = data.mensaje || 'Error al procesar la solicitud. Intente de nuevo.'
+        emit('close')
       }
-    } else {
-      errorGeneral.value = 'Error al conectar con el servidor. Intente más tarde.'
     }
-  } finally {
-    loading.value = false
-  }
+  })
 }
 
 // Handler para olvido de contraseña
@@ -183,14 +116,14 @@ const handleOlvideContrasena = () => {
 
 
       <!-- Alerta de Error General (Servidor / Inactivo / Timeout) -->
-      <div v-if="errorGeneral" class="mb-4 p-3 bg-red-50 border border-red-200 text-red-600 text-xs rounded-xl flex items-center justify-between gap-2 text-left">
+      <div v-if="estadoLogin.errorGeneral" class="mb-4 p-3 bg-red-50 border border-red-200 text-red-600 text-xs rounded-xl flex items-center justify-between gap-2 text-left">
         <div class="flex items-center gap-2">
           <svg class="w-4 h-4 shrink-0 text-red-500" fill="currentColor" viewBox="0 0 20 20">
             <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/>
           </svg>
-          <span class="font-medium">{{ errorGeneral }}</span>
+          <span class="font-medium">{{ estadoLogin.errorGeneral }}</span>
         </div>
-        <button type="button" @click="errorGeneral = ''" class="text-red-400 hover:text-red-700 font-bold px-1 cursor-pointer">✕</button>
+        <button type="button" @click="estadoLogin.errorGeneral = ''" class="text-red-400 hover:text-red-700 font-bold px-1 cursor-pointer">✕</button>
       </div>
 
       <!-- Formulario de inicio de sesión -->
@@ -207,16 +140,16 @@ const handleOlvideContrasena = () => {
             type="email"
             placeholder="usss000000@ugb.edu.sv"
             maxlength="100"
-            :disabled="loading"
-            @input="errorCorreo = ''; errorGeneral = ''"
+            :disabled="estadoLogin.loading"
+            @input="estadoLogin.errorCorreo = ''; estadoLogin.errorGeneral = ''"
             class="w-full h-[61px] px-[10px] py-[10px] rounded-[18px] bg-[#ebebeb] text-gray-900 placeholder-gray-400 text-sm focus:bg-white focus:outline-none transition-all disabled:opacity-60 shrink-0 self-stretch flex items-center gap-[10px]"
             style="height: 61px; padding: 10px; flex-shrink: 0; align-self: stretch;"
-            :class="errorCorreo ? 'border border-[#FF0000]' : 'border border-black'"
+            :class="estadoLogin.errorCorreo ? 'border border-[#FF0000]' : 'border border-black'"
           />
           <!-- Mensaje de error (Imagen 1) -->
-          <p v-if="errorCorreo" class="flex items-center gap-1 text-[#FF0000] text-[11px] mt-1.5 font-medium">
+          <p v-if="estadoLogin.errorCorreo" class="flex items-center gap-1 text-[#FF0000] text-[11px] mt-1.5 font-medium">
             <i class="bi bi-exclamation-circle text-[12px] shrink-0"></i>
-            <span>{{ errorCorreo }}</span>
+            <span>{{ estadoLogin.errorCorreo }}</span>
           </p>
         </div>
 
@@ -232,17 +165,18 @@ const handleOlvideContrasena = () => {
               :type="mostrarPassword ? 'text' : 'password'"
               placeholder="•••••••••"
               maxlength="100"
-              :disabled="loading"
-              @input="errorContrasena = ''; errorGeneral = ''"
+              :disabled="estadoLogin.loading"
+              @input="estadoLogin.errorContrasena = ''; estadoLogin.errorGeneral = ''"
               class="w-full h-[61px] px-[10px] py-[10px] pr-11 rounded-[18px] bg-[#ebebeb] text-gray-900 placeholder-gray-400 text-sm focus:bg-white focus:outline-none transition-all disabled:opacity-60 shrink-0 self-stretch flex items-center gap-[10px]"
               style="height: 61px; padding: 10px; flex-shrink: 0; align-self: stretch;"
-              :class="errorContrasena ? 'border border-[#FF0000]' : 'border border-black'"
+              :class="estadoLogin.errorContrasena ? 'border border-[#FF0000]' : 'border border-black'"
             />
             <!-- Toggle de visibilidad de contraseña -->
             <button 
               type="button" 
+              :disabled="estadoLogin.loading"
               @click="mostrarPassword = !mostrarPassword"
-              class="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-600 hover:text-gray-900 p-1 cursor-pointer"
+              class="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-600 hover:text-gray-900 p-1 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               tabindex="-1"
               title="Mostrar / ocultar contraseña"
             >
@@ -250,9 +184,9 @@ const handleOlvideContrasena = () => {
             </button>
           </div>
           <!-- Mensaje de error (Imagen 2) -->
-          <p v-if="errorContrasena" class="flex items-center gap-1 text-[#FF0000] text-[11px] mt-1.5 font-medium">
+          <p v-if="estadoLogin.errorContrasena" class="flex items-center gap-1 text-[#FF0000] text-[11px] mt-1.5 font-medium">
             <i class="bi bi-exclamation-circle text-[12px] shrink-0"></i>
-            <span>{{ errorContrasena }}</span>
+            <span>{{ estadoLogin.errorContrasena }}</span>
           </p>
         </div>
 
@@ -260,8 +194,9 @@ const handleOlvideContrasena = () => {
         <div class="text-center my-3">
           <button 
             type="button" 
+            :disabled="estadoLogin.loading"
             @click="handleOlvideContrasena" 
-            class="text-[#00589B] text-xs underline font-medium hover:text-[#004073] cursor-pointer"
+            class="text-[#00589B] text-xs underline font-medium hover:text-[#004073] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             ¿Olvidaste tu contraseña?
           </button>
@@ -272,11 +207,13 @@ const handleOlvideContrasena = () => {
           <button 
             type="submit"
             id="btn-submit-login"
-            :disabled="loading"
-            class="bg-[#010C67] hover:bg-[#01094f] active:scale-[0.98] border border-white text-white text-base font-medium transition-all flex items-center justify-center gap-[10px] mx-auto cursor-pointer select-none shadow-md disabled:opacity-60 disabled:cursor-not-allowed disabled:pointer-events-none"
-            style="display: flex; width: 171px; height: 51.286px; padding: 10px; justify-content: center; align-items: center; gap: 10px; border-radius: 18px; font-family: 'Lora', Georgia, serif;"
+            :disabled="propsBotonLogin.disabled"
+            :aria-busy="propsBotonLogin.ariaBusy"
+            class="bg-[#010C67] hover:bg-[#01094f] active:scale-[0.98] border border-white text-white text-base font-medium transition-all flex items-center justify-center gap-[10px] mx-auto cursor-pointer select-none shadow-md whitespace-nowrap disabled:opacity-60 disabled:cursor-not-allowed disabled:pointer-events-none"
+            style="display: flex; min-width: 171px; height: 51.286px; padding: 10px 18px; justify-content: center; align-items: center; gap: 10px; border-radius: 18px; font-family: 'Lora', Georgia, serif;"
           >
-            <span>Iniciar sesión</span>
+            <span v-if="propsBotonLogin.mostrarSpinner" class="login-spinner" aria-hidden="true"></span>
+            <span>{{ propsBotonLogin.texto }}</span>
           </button>
         </div>
 
@@ -286,8 +223,9 @@ const handleOlvideContrasena = () => {
             ¿No tienes cuenta? 
             <button 
               type="button" 
+              :disabled="estadoLogin.loading"
               @click="emit('abrir-registro')" 
-              class="text-[#00589B] underline font-medium hover:text-[#004073] cursor-pointer ml-1"
+              class="text-[#00589B] underline font-medium hover:text-[#004073] cursor-pointer ml-1 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               Crear una cuenta
             </button>
@@ -299,3 +237,31 @@ const handleOlvideContrasena = () => {
     </div>
   </div>
 </template>
+
+<style scoped>
+.login-spinner {
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  display: inline-block;
+  flex-shrink: 0;
+  animation: login-spin 0.75s linear infinite;
+}
+
+@keyframes login-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-spinner {
+    animation: none;
+    border-top-color: currentColor;
+    border-left-color: transparent;
+    opacity: 0.85;
+  }
+}
+</style>

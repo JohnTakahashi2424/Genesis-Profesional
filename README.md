@@ -129,3 +129,18 @@ feat(informes): habilitar formulario de entrega de informe mensual closes #22
 # Múltiples issues resueltos en el mismo commit
 feat(auth): completar flujo de verificación por código y registro closes #8, closes #9
 ```
+
+---
+
+## 🔒 Seguridad local y hooks de Git (`.githooks`)
+
+El repositorio incluye un hook `pre-commit` versionado en [`.githooks/pre-commit`](.githooks/pre-commit) que bloquea archivos `.env*` (salvo `.env.example`), llaves privadas (`*.pem`, `*.key`) y ejecuta `gitleaks` sobre los cambios en stage usando [`.gitleaks.toml`](.gitleaks.toml) y [`.gitleaksignore`](.gitleaksignore).
+
+Después de clonar el repositorio, habilita la ruta compartida de hooks una sola vez:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+En macOS/Linux asegúrate de que el hook conserve permiso de ejecución (`chmod +x .githooks/pre-commit`) y ten instalado [`gitleaks`](https://github.com/gitleaks/gitleaks) en tu `PATH` (en Windows: `winget install --id Gitleaks.Gitleaks --exact`).
+

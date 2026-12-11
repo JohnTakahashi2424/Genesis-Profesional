@@ -3,14 +3,17 @@
 namespace Tests\Feature;
 
 use Tests\TestCase;
+use App\Models\Estudiante;
 use App\Models\User;
 use App\Services\JwtService;
+use Illuminate\Support\Facades\Storage;
 
 class CvApiTest extends TestCase
 {
     protected function setUp(): void
     {
         parent::setUp();
+        Storage::fake('public');
         $this->artisan('migrate');
     }
     /**
@@ -38,6 +41,14 @@ class CvApiTest extends TestCase
             'password' => bcrypt('password123'),
             'rol' => 'estudiante',
             'estado' => 'activo'
+        ]);
+        Estudiante::create([
+            'codigo_estudiante' => 'testcv',
+            'nombres' => 'Test',
+            'apellidos' => 'User',
+            'correo_principal' => 'testcv@ugb.edu.sv',
+            'correo_secundario' => 'testcv@ugb.edu.sv',
+            'es_estudiante_activo' => true,
         ]);
 
         $token = JwtService::generarToken($user);
@@ -72,6 +83,47 @@ class CvApiTest extends TestCase
     {
         $response = $this->deleteJson('/api/cv/eliminar/1');
         $response->assertStatus(401);
+    }
+
+    public function test_guardar_cv_exitoso(): void
+    {
+        $user = User::create([
+            'nombres' => 'Test',
+            'apellidos' => 'User',
+            'correo_institucional' => 'testcv2@ugb.edu.sv',
+            'password' => bcrypt('password123'),
+            'rol' => 'estudiante',
+            'estado' => 'activo'
+        ]);
+        Estudiante::create([
+            'codigo_estudiante' => 'testcv2',
+            'nombres' => 'Test',
+            'apellidos' => 'User',
+            'correo_principal' => 'testcv2@ugb.edu.sv',
+            'correo_secundario' => 'testcv2@ugb.edu.sv',
+            'es_estudiante_activo' => true,
+        ]);
+
+        $token = JwtService::generarToken($user);
+
+        $validPdf = 'data:application/pdf;base64,' . base64_encode("%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF");
+
+        $response = $this->withHeaders(['Authorization' => "Bearer {$token}"])
+            ->postJson('/api/cv/guardar', [
+                'usuario_id' => $user->id,
+                'pdf_base64' => $validPdf,
+                'titulo_cv' => 'Mi CV Test',
+                'perfil' => [
+                    'nombre' => 'Test User',
+                    'email' => 'testcv2@ugb.edu.sv',
+                    'fotoUrl' => 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+                ],
+                'objetivos' => ['objetivo' => 'Aprender'],
+                'logros' => ['habilidades' => 'PHP, Vue'],
+                'diseno' => ['color' => '#010C67', 'fuente' => 'Montserrat']
+            ]);
+
+        $response->assertStatus(200);
     }
 }
 
