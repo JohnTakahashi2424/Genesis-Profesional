@@ -6,6 +6,8 @@ import { logger } from '../utils/logger'
 import { normalizarRolUsuario, resolverNavegacionPanel, mapPathToItem } from '../utils/routing'
 import { navegarHistorial } from '../utils/navegacion'
 import ProximamenteModulo from './ProximamenteModulo.vue'
+import FotoPerfilModal from './FotoPerfilModal.vue'
+import { cargarBlobFotoProtegida, esUrlFotoProtegida } from '../utils/fotoPerfil'
 import {
   calcularMetricasResumen,
   calcularSegmentosDona,
@@ -22,14 +24,14 @@ import iconoCerrarSesion from '../assets/icons/cerrar-sesion.svg'
 
 const estiloIconoMascara = (url) => ({
   backgroundColor: 'currentColor',
-  WebkitMaskImage: `url("${url}")`,
-  maskImage: `url("${url}")`,
-  WebkitMaskRepeat: 'no-repeat',
-  maskRepeat: 'no-repeat',
-  WebkitMaskPosition: 'center',
-  maskPosition: 'center',
-  WebkitMaskSize: 'contain',
-  maskSize: 'contain'
+  '-webkit-mask-image': `url("${url}")`,
+  'mask-image': `url("${url}")`,
+  '-webkit-mask-repeat': 'no-repeat',
+  'mask-repeat': 'no-repeat',
+  '-webkit-mask-position': 'center',
+  'mask-position': 'center',
+  '-webkit-mask-size': 'contain',
+  'mask-size': 'contain'
 })
 
 const props = defineProps({
@@ -52,6 +54,11 @@ const errorResumen = ref('')
 const errorGeneral = ref('')
 const mensajeExito = ref('')
 
+const modalFotoAbierto = ref(false)
+const fotoPerfilUrl = ref(null)
+const fotoPerfilBlobUrl = ref('')
+const errorFotoPerfil = ref(false)
+
 const perfil = ref({
   titulo: usuario.value?.titulo || '',
   nombres: usuario.value?.nombres || '',
@@ -60,7 +67,8 @@ const perfil = ref({
   correo: usuario.value?.correo || '',
   rol: props.rolUsuario || usuario.value?.rol || 'supervisor',
   cargo: '',
-  facultad: ''
+  facultad: '',
+  foto_url: null
 })
 
 const resumenRaw = ref({
@@ -162,6 +170,36 @@ const limpiarFeedback = () => {
   mensajeExito.value = ''
 }
 
+const limpiarBlobFotoPerfil = () => {
+  if (fotoPerfilBlobUrl.value && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+    URL.revokeObjectURL(fotoPerfilBlobUrl.value)
+  }
+  fotoPerfilBlobUrl.value = ''
+}
+
+const sincronizarFotoPerfil = async (url) => {
+  errorFotoPerfil.value = false
+  fotoPerfilUrl.value = url || null
+  limpiarBlobFotoPerfil()
+  if (!esUrlFotoProtegida(url)) {
+    return
+  }
+  try {
+    const token = authStorage.getToken()
+    fotoPerfilBlobUrl.value = await cargarBlobFotoProtegida(url, { token, httpClient: axios })
+  } catch (err) {
+    logger.warn('No se pudo cargar la foto de perfil:', err?.message)
+    errorFotoPerfil.value = true
+  }
+}
+
+const manejarFotoPerfilActualizada = async (nuevaUrl) => {
+  await sincronizarFotoPerfil(nuevaUrl)
+  if (!nuevaUrl) {
+    modalFotoAbierto.value = false
+  }
+}
+
 const cargarResumen = async () => {
   cargandoResumen.value = true
   errorResumen.value = ''
@@ -169,6 +207,9 @@ const cargarResumen = async () => {
     const res = await axios.get('/api/supervision/resumen', obtenerConfigAuth())
     if (res.data?.perfil) {
       perfil.value = { ...perfil.value, ...res.data.perfil }
+      if (Object.prototype.hasOwnProperty.call(res.data.perfil, 'foto_url')) {
+        await sincronizarFotoPerfil(res.data.perfil.foto_url)
+      }
     }
     if (res.data?.resumen) {
       resumenRaw.value = res.data.resumen
@@ -358,6 +399,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  limpiarBlobFotoPerfil()
   window.removeEventListener('popstate', manejarPopState)
 })
 
@@ -528,12 +570,28 @@ const handleLogout = () => {
                 {{ tituloCargo }}
               </div>
             </div>
-            <div
-              class="w-14 h-14 rounded-full bg-[#000B58] text-white border border-gray-300 flex items-center justify-center font-medium text-base shrink-0 shadow-xs"
-              aria-label="Iniciales del usuario"
+            <button
+              type="button"
+              @click="modalFotoAbierto = true"
+              class="w-14 h-14 rounded-full bg-[#000B58] text-white border border-gray-300 flex items-center justify-center font-medium text-base shrink-0 shadow-xs overflow-hidden cursor-pointer relative group focus:outline-none focus:ring-2 focus:ring-[#000B58]/40"
+              title="Subir o cambiar foto de perfil"
+              aria-label="Subir o cambiar foto de perfil"
             >
-              {{ inicialesAvatar }}
-            </div>
+              <img
+                v-if="fotoPerfilBlobUrl && !errorFotoPerfil"
+                :src="fotoPerfilBlobUrl"
+                :alt="nombreCompleto"
+                class="w-full h-full object-cover"
+                @error="errorFotoPerfil = true"
+              />
+              <span v-else>{{ inicialesAvatar }}</span>
+              <span
+                aria-hidden="true"
+                class="absolute inset-0 bg-black/40 text-white text-[10px] font-semibold flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+              >
+                Foto
+              </span>
+            </button>
           </div>
         </div>
       </header>
@@ -1259,5 +1317,14 @@ const handleLogout = () => {
         </template>
       </div>
     </div>
+
+    <FotoPerfilModal
+      v-if="modalFotoAbierto"
+      :foto-actual-url="fotoPerfilBlobUrl"
+      :iniciales="inicialesAvatar"
+      :nombre-usuario="nombreCompleto"
+      @cerrar="modalFotoAbierto = false"
+      @actualizada="manejarFotoPerfilActualizada"
+    />
   </div>
 </template>
