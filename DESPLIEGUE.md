@@ -53,3 +53,26 @@ Documento vivo ampliado por módulo antes de llevar cambios a producción.
   - En PostgreSQL: como máximo **4 conexiones simultáneas** (1 por worker activo), muy por debajo de `max_connections` típico.
   - Cuando se confirme el plan exacto de Render (RAM y plan de PostgreSQL), ajustar `pm.max_children` en `docker/php-fpm.conf` si corresponde.
 
+---
+
+### 6. Módulo Estudiantes Asignados y Expediente — FASES 1 a 7
+
+#### Migraciones nuevas en producción
+- `2026_12_10_000001_create_estudiantes_asignados_schema`: crea el catálogo `areas_pasantia` (8 áreas activas), la tabla `empresas`, `accesos_expediente`, las columnas `empresa_id`, `area_id`, `area_otro` y `fecha_inicio_pasantia` en `pasantes`, y `condicion` en `estudiantes`.
+- `2026_12_10_000002_add_expediente_query_indexes`: crea índices `CONCURRENTLY` fuera de transacción (`$withinTransaction = false`). En PostgreSQL desactiva `statement_timeout = 0` y fija `lock_timeout = '2s'` **únicamente durante la migración** (restaurando en `finally` el `statement_timeout` configurado), verificando y descartando índices inválidos (`pg_index.indisvalid = false`), igual que `2026_12_09_000003`.
+- `2026_12_10_000003_add_etag_updated_at_indexes`: crea índices `CONCURRENTLY` sobre `updated_at` de `reportes`, `informes_finales`, `pasantes`, `asignaciones_supervision`, `curriculum_vitae`, `fotos_perfil`, `empresas` y `personal_administrativo` (excluyendo `users` y `estudiantes` al no mejorar sus huellas filtradas y evitar penalizar escrituras frecuentes) para que las comprobaciones ligeras de ETag (`304`) de Vicedecanato usen `Index Only Scan` con el mismo patrón `CONCURRENTLY` + `statement_timeout = 0` solo durante la migración.
+- `2026_12_10_000004_add_pg_trgm_search_indexes`: habilita `CREATE EXTENSION IF NOT EXISTS pg_trgm` y crea índices GIN trigrama (`gin_trgm_ops`) `CONCURRENTLY` sobre las expresiones exactas buscadas en `SupervisionController::estudiantes` y `SupervisionController::pasantesParaAsignacion`. Si la base gestionada no permite instalar `pg_trgm`, la migración registra advertencia en el log y continúa sin fallar para no abortar `docker-entrypoint.sh` (la búsqueda sigue funcionando sin los índices). `php artisan despliegue:verificar` reporta si `pg_trgm` está disponible y creable.
+- `2026_12_10_000005_add_composite_pasante_updated_at_indexes`: crea índices compuestos `CONCURRENTLY` sobre `reportes (pasante_id, updated_at)` e `informes_finales (pasante_id, updated_at)` con el mismo patrón (`$withinTransaction = false`, `statement_timeout = 0` temporal, `lock_timeout = '2s'` y comprobación de `indisvalid = false`), permitiendo `Index Only Scan` / búsqueda indexada en las huellas ETag de supervisor y expediente sin retirar `idx_reportes_pasante_created_at`.
+
+#### Orden obligatorio de los pasos al desplegar
+1. **Verificación previa (solo lectura):** ejecutar `php artisan despliegue:verificar` contra producción antes de desplegar; corregir cualquier `[BLOQUEANTE]` reportado y verificar la disponibilidad de `pg_trgm` y cuántos pasantes tienen `estudiante_id IS NULL`.
+2. **Despliegue y migraciones:** `docker-entrypoint.sh` ejecuta `php artisan migrate --force` al arrancar y aborta si alguna migración falla. Si la tabla `cache` aún no existía, desplegar y migrar primero con el `CACHE_STORE` previo y activar después `CACHE_STORE=database`.
+3. **Vínculos y asignaciones (idempotentes):** ejecutar `php artisan personal:vincular-usuarios`, `php artisan pasantes:vincular-estudiantes` (llena `pasantes.estudiante_id` donde esté vacío por correo o código) y `php artisan asignaciones:sincronizar`.
+4. **Revisión y normalización de empresas (`empresas:proponer`):**
+   - Ejecutar primero en modo lectura `php artisan empresas:proponer` para revisar las empresas detectadas y las marcadas como `DUDOSO`.
+   - Aplicar normalización con `--aplicar` únicamente después de auditar la salida; los grupos dudosos requieren confirmación explícita (`--confirmar=<n> --nombre="..."`).
+5. **Carga de datos reales faltantes en base:**
+   - Poblar `estudiantes.condicion` (`'estudiante'` o `'egresado'`) en el padrón real.
+   - Registrar/verificar las `empresas` reales y la `facultad` y `titulo` en `personal_administrativo`.
+6. **Prueba de concurrencia pendiente hasta Docker:** la prueba con muchos usuarios simultáneos queda pendiente hasta levantar la app con Docker (`nginx` + `php-fpm`), ya que en local `php artisan serve` atiende una petición a la vez y arrojaría resultados engañosos.
+

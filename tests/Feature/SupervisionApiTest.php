@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\AreaPasantia;
 use App\Models\AsignacionSupervision;
 use App\Models\CurriculumVitae;
 use App\Models\Estudiante;
@@ -47,7 +48,7 @@ class SupervisionApiTest extends TestCase
             Estudiante::firstOrCreate(
                 ['correo_secundario' => $correo],
                 [
-                    'codigo_estudiante' => 'SM' . str_pad((string) $user->id, 6, '0', STR_PAD_LEFT),
+                    'codigo_estudiante' => 'SM'.str_pad((string) $user->id, 6, '0', STR_PAD_LEFT),
                     'nombres' => $nombres,
                     'apellidos' => $apellidos,
                     'correo_principal' => $correo,
@@ -58,6 +59,7 @@ class SupervisionApiTest extends TestCase
         }
 
         $token = JwtService::generarToken($user);
+
         return ['user' => $user, 'token' => $token];
     }
 
@@ -117,7 +119,7 @@ class SupervisionApiTest extends TestCase
         $pasante = $this->crearPasantePrueba('SMTR000001', 'smtr000001@ugb.edu.sv');
         $tokenEstudiante = JwtService::generarToken($pasante['user']);
 
-        $this->withHeader('Authorization', 'Bearer ' . $tokenEstudiante)
+        $this->withHeader('Authorization', 'Bearer '.$tokenEstudiante)
             ->getJson('/api/supervision/resumen')
             ->assertStatus(403);
     }
@@ -132,7 +134,7 @@ class SupervisionApiTest extends TestCase
         $p2 = $this->crearPasantePrueba('SMTR100002', 'smtr100002@ugb.edu.sv');
 
         // Supervisor común no puede asignar ni consultar lista de asignación de vicedecano
-        $this->withHeader('Authorization', 'Bearer ' . $supA['token'])
+        $this->withHeader('Authorization', 'Bearer '.$supA['token'])
             ->postJson('/api/supervision/asignar', [
                 'supervisor_id' => $supA['user']->id,
                 'pasante_id' => $p1['pasante']->id,
@@ -140,16 +142,21 @@ class SupervisionApiTest extends TestCase
             ->assertStatus(403);
 
         // Vicedecano consulta supervisores disponibles
-        $this->withHeader('Authorization', 'Bearer ' . $vicedecano['token'])
+        $this->withHeader('Authorization', 'Bearer '.$vicedecano['token'])
             ->getJson('/api/supervision/supervisores')
             ->assertStatus(200)
             ->assertJsonCount(2, 'data');
 
+        $areaBackendId = AreaPasantia::where('codigo', 'backend')->value('id');
+
         // Vicedecano asigna ambos pasantes al supervisor A
-        $this->withHeader('Authorization', 'Bearer ' . $vicedecano['token'])
+        $this->withHeader('Authorization', 'Bearer '.$vicedecano['token'])
             ->postJson('/api/supervision/asignar', [
                 'supervisor_id' => $supA['user']->id,
                 'pasante_ids' => [$p1['pasante']->id, $p2['pasante']->id],
+                'area_id' => $areaBackendId,
+                'empresa' => 'Empresa Demo',
+                'fecha_inicio' => '2026-06-01',
                 'observaciones' => 'Asignación ciclo I',
             ])
             ->assertStatus(200)
@@ -168,10 +175,13 @@ class SupervisionApiTest extends TestCase
         ]);
 
         // Reasignar p2 a supervisor B marca la asignación previa como reasignada
-        $this->withHeader('Authorization', 'Bearer ' . $vicedecano['token'])
+        $this->withHeader('Authorization', 'Bearer '.$vicedecano['token'])
             ->postJson('/api/supervision/asignar', [
                 'supervisor_id' => $supB['user']->id,
                 'pasante_id' => $p2['pasante']->id,
+                'area_id' => $areaBackendId,
+                'empresa' => 'Empresa Demo',
+                'fecha_inicio' => '2026-06-01',
             ])
             ->assertStatus(200);
 
@@ -235,7 +245,7 @@ class SupervisionApiTest extends TestCase
             'estado' => 'Enviado',
         ]);
 
-        $resumen = $this->withHeader('Authorization', 'Bearer ' . $supA['token'])
+        $resumen = $this->withHeader('Authorization', 'Bearer '.$supA['token'])
             ->getJson('/api/supervision/resumen');
 
         $resumen->assertStatus(200)
@@ -247,29 +257,29 @@ class SupervisionApiTest extends TestCase
             ->assertJsonPath('perfil.facultad', 'Facultad de Ciencias y Tecnología');
 
         // Lista de estudiantes solo trae los 3 asignados a supA
-        $this->withHeader('Authorization', 'Bearer ' . $supA['token'])
+        $this->withHeader('Authorization', 'Bearer '.$supA['token'])
             ->getJson('/api/supervision/estudiantes')
             ->assertStatus(200)
             ->assertJsonCount(3, 'data');
 
-        // IDOR: supA no puede consultar expediente ni reportes de pB
-        $this->withHeader('Authorization', 'Bearer ' . $supA['token'])
-            ->getJson('/api/supervision/estudiantes/' . $pB['pasante']->id)
-            ->assertStatus(403);
+        // IDOR: supA no puede consultar expediente (404 unificado) ni reportes de pB
+        $this->withHeader('Authorization', 'Bearer '.$supA['token'])
+            ->getJson('/api/supervision/estudiantes/'.$pB['pasante']->id)
+            ->assertStatus(404);
 
-        $this->withHeader('Authorization', 'Bearer ' . $supA['token'])
-            ->patchJson('/api/supervision/reportes/' . $reporteB->id . '/estado', ['estado' => 'Aprobado'])
+        $this->withHeader('Authorization', 'Bearer '.$supA['token'])
+            ->patchJson('/api/supervision/reportes/'.$reporteB->id.'/estado', ['estado' => 'Aprobado'])
             ->assertStatus(403);
 
         // supA sí puede listar y aprobar el reporte de su pasante p1
-        $this->withHeader('Authorization', 'Bearer ' . $supA['token'])
+        $this->withHeader('Authorization', 'Bearer '.$supA['token'])
             ->getJson('/api/supervision/reportes')
             ->assertStatus(200)
             ->assertJsonCount(1, 'reportes')
             ->assertJsonPath('reportes.0.id', $reporteA->id);
 
-        $this->withHeader('Authorization', 'Bearer ' . $supA['token'])
-            ->patchJson('/api/supervision/reportes/' . $reporteA->id . '/estado', ['estado' => 'Aprobado'])
+        $this->withHeader('Authorization', 'Bearer '.$supA['token'])
+            ->patchJson('/api/supervision/reportes/'.$reporteA->id.'/estado', ['estado' => 'Aprobado'])
             ->assertStatus(200);
 
         $this->assertDatabaseHas('reportes', [
@@ -278,13 +288,13 @@ class SupervisionApiTest extends TestCase
         ]);
 
         // Progreso y expediente propio sí responden correctamente
-        $this->withHeader('Authorization', 'Bearer ' . $supA['token'])
+        $this->withHeader('Authorization', 'Bearer '.$supA['token'])
             ->getJson('/api/supervision/progreso')
             ->assertStatus(200)
             ->assertJsonPath('estadisticas.total_estudiantes', 3);
 
-        $this->withHeader('Authorization', 'Bearer ' . $supA['token'])
-            ->getJson('/api/supervision/estudiantes/' . $p1['pasante']->id)
+        $this->withHeader('Authorization', 'Bearer '.$supA['token'])
+            ->getJson('/api/supervision/estudiantes/'.$p1['pasante']->id)
             ->assertStatus(200)
             ->assertJsonPath('data.tiene_cv', true);
     }
@@ -307,8 +317,8 @@ class SupervisionApiTest extends TestCase
             'estado' => 'Enviado',
         ]);
 
-        $this->withHeader('Authorization', 'Bearer ' . $sup['token'])
-            ->patchJson('/api/supervision/informes-finales/' . $informe->id . '/estado', ['estado' => 'Aprobado'])
+        $this->withHeader('Authorization', 'Bearer '.$sup['token'])
+            ->patchJson('/api/supervision/informes-finales/'.$informe->id.'/estado', ['estado' => 'Aprobado'])
             ->assertStatus(200);
 
         $this->assertDatabaseHas('pasantes', [

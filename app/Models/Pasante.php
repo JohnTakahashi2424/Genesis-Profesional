@@ -17,6 +17,10 @@ class Pasante extends Model
         'user_id',
         'estudiante_id',
         'supervisor_id',
+        'empresa_id',
+        'area_id',
+        'area_otro',
+        'fecha_inicio_pasantia',
         'area',
         'tipo_pasantia',
         'estado',
@@ -30,7 +34,20 @@ class Pasante extends Model
 
     protected $casts = [
         'horas_aprobadas' => 'decimal:2',
+        'fecha_inicio_pasantia' => 'date',
     ];
+
+    protected static function booted(): void
+    {
+        static::saving(function (self $pasante): void {
+            if ($pasante->area_otro === null) {
+                return;
+            }
+
+            $limpia = trim((string) preg_replace('/\s+/', ' ', (string) $pasante->area_otro));
+            $pasante->area_otro = $limpia !== '' ? $limpia : null;
+        });
+    }
 
     /**
      * Relación con la cuenta de usuario principal (User).
@@ -54,6 +71,22 @@ class Pasante extends Model
     public function supervisor(): BelongsTo
     {
         return $this->belongsTo(User::class, 'supervisor_id', 'id');
+    }
+
+    /**
+     * Empresa donde el pasante realiza su pasantía.
+     */
+    public function empresa(): BelongsTo
+    {
+        return $this->belongsTo(Empresa::class, 'empresa_id', 'id');
+    }
+
+    /**
+     * Área de pasantía seleccionada del catálogo.
+     */
+    public function areaPasantia(): BelongsTo
+    {
+        return $this->belongsTo(AreaPasantia::class, 'area_id', 'id');
     }
 
     /**

@@ -16,7 +16,20 @@ class ApiNoCacheMiddleware
     {
         $response = $next($request);
 
-        if ($request->is('api/storage/*', 'api/perfil/foto/*')) {
+        if ($request->is('api/storage/*', 'api/perfil/foto/*', 'api/supervision/estudiantes/*/foto')) {
+            return $response;
+        }
+
+        if ($request->is('api/supervision/resumen') && $response->getStatusCode() !== 304) {
+            $response->headers->set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+            $response->headers->set('Pragma', 'no-cache');
+
+            return $response;
+        }
+
+        if ($response->headers->has('ETag')) {
+            $response->headers->set('Cache-Control', 'private, no-cache, must-revalidate');
+
             return $response;
         }
 

@@ -1,18 +1,18 @@
 <?php
 
-use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\AuthController;
-use App\Http\Controllers\RecuperacionPasswordController;
-use App\Http\Controllers\PasantiaController;
 use App\Http\Controllers\CvController;
 use App\Http\Controllers\FotoPerfilController;
-use App\Http\Controllers\ReporteController;
 use App\Http\Controllers\HistorialProgresoController;
-use App\Http\Controllers\NotificacionController;
 use App\Http\Controllers\InformeFinalController;
+use App\Http\Controllers\NotificacionController;
+use App\Http\Controllers\PasantiaController;
 use App\Http\Controllers\PortafolioController;
+use App\Http\Controllers\RecuperacionPasswordController;
+use App\Http\Controllers\ReporteController;
 use App\Http\Controllers\ServirArchivosController;
 use App\Http\Controllers\SupervisionController;
+use Illuminate\Support\Facades\Route;
 
 /*
 |--------------------------------------------------------------------------
@@ -139,7 +139,9 @@ Route::middleware('jwt.auth')->group(function () {
     // Rutas del Panel de Supervisión y Asignación por Vicedecanato
     Route::prefix('supervision')->group(function () {
         Route::get('/resumen', [SupervisionController::class, 'resumen'])->name('api.supervision.resumen');
+        Route::get('/catalogos', [SupervisionController::class, 'catalogos'])->name('api.supervision.catalogos');
         Route::get('/estudiantes', [SupervisionController::class, 'estudiantes'])->name('api.supervision.estudiantes');
+        Route::get('/estudiantes/{pasanteId}/foto', [SupervisionController::class, 'fotoEstudiante'])->name('api.supervision.estudiantes.foto');
         Route::get('/estudiantes/{pasanteId}', [SupervisionController::class, 'mostrarEstudiante'])->name('api.supervision.estudiantes.show');
         Route::patch('/estudiantes/{pasanteId}/estado', [SupervisionController::class, 'actualizarEstadoPasante'])->name('api.supervision.estudiantes.estado');
         Route::get('/progreso', [SupervisionController::class, 'progreso'])->name('api.supervision.progreso');
@@ -147,8 +149,10 @@ Route::middleware('jwt.auth')->group(function () {
         Route::patch('/reportes/{id}/estado', [SupervisionController::class, 'cambiarEstadoReporte'])->name('api.supervision.reportes.estado');
         Route::patch('/informes-finales/{id}/estado', [SupervisionController::class, 'cambiarEstadoInformeFinal'])->name('api.supervision.informes_finales.estado');
         Route::get('/supervisores', [SupervisionController::class, 'supervisores'])->name('api.supervision.supervisores');
+        Route::get('/empresas', [SupervisionController::class, 'empresas'])->name('api.supervision.empresas');
         Route::get('/pasantes-asignacion', [SupervisionController::class, 'pasantesParaAsignacion'])->name('api.supervision.pasantes_asignacion');
         Route::post('/asignar', [SupervisionController::class, 'asignar'])->name('api.supervision.asignar');
+        Route::patch('/asignaciones/{pasanteId}', [SupervisionController::class, 'actualizarAsignacion'])->name('api.supervision.asignaciones.update');
         Route::delete('/asignaciones/{pasanteId}', [SupervisionController::class, 'desasignar'])->name('api.supervision.desasignar');
     });
 });

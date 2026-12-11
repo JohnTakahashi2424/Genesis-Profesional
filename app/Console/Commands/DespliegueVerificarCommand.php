@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class DespliegueVerificarCommand extends Command
 {
@@ -68,34 +69,52 @@ class DespliegueVerificarCommand extends Command
             false
         );
 
+        $pasantesSinEstudiante = (int) (DB::selectOne('SELECT COUNT(*) AS total FROM pasantes WHERE estudiante_id IS NULL')->total ?? 0);
+        $this->reportarConteo(
+            'Pasantes con estudiante_id NULL (ejecuta php artisan pasantes:vincular-estudiantes)',
+            $pasantesSinEstudiante,
+            false
+        );
+
         // 1c. Existencia de tablas heredadas (postulaciones / usuarios)
         $tablasHeredadas = [];
         foreach (['postulaciones', 'usuarios'] as $tablaLegacy) {
-            if (\Illuminate\Support\Facades\Schema::hasTable($tablaLegacy)) {
+            if (Schema::hasTable($tablaLegacy)) {
                 $tablasHeredadas[] = $tablaLegacy;
             }
         }
         $this->reportarConteo(
-            'Tablas heredadas presentes en la base de datos (' . (empty($tablasHeredadas) ? 'ninguna' : implode(', ', $tablasHeredadas)) . ')',
+            'Tablas heredadas presentes en la base de datos ('.(empty($tablasHeredadas) ? 'ninguna' : implode(', ', $tablasHeredadas)).')',
             count($tablasHeredadas),
             false
         );
 
         // 2. Índices inválidos en PostgreSQL
         if (DB::getDriverName() === 'pgsql') {
-            $invalidos = DB::select("
+            $invalidos = DB::select('
                 SELECT c.relname AS indexname
                 FROM pg_class c
                 JOIN pg_index i ON i.indexrelid = c.oid
                 JOIN pg_namespace n ON n.oid = c.relnamespace
                 WHERE n.nspname = current_schema()
                   AND i.indisvalid = false
-            ");
+            ');
             $bloqueantes += $this->reportarConteo(
                 'Índices inválidos en PostgreSQL (pg_index.indisvalid = false)',
                 count($invalidos),
                 true
             );
+
+            $pgTrgm = DB::selectOne("SELECT installed_version, default_version FROM pg_available_extensions WHERE name = 'pg_trgm'");
+            if ($pgTrgm === null) {
+                $this->line('[AVISO] Extensión pg_trgm no disponible en este PostgreSQL (la búsqueda operará sin índices GIN trigrama).');
+            } elseif ($pgTrgm->installed_version !== null) {
+                $this->line("[OK] Extensión pg_trgm instalada (v{$pgTrgm->installed_version}).");
+            } elseif ($this->puedeCrearExtensionPgTrgm()) {
+                $this->line("[OK] Extensión pg_trgm disponible (v{$pgTrgm->default_version}) y creable por este usuario.");
+            } else {
+                $this->line("[AVISO] Extensión pg_trgm disponible (v{$pgTrgm->default_version}), pero sin permisos de creación; la migración continuará sin índices trigrama.");
+            }
         } else {
             $this->line('- Índices inválidos (pg_index.indisvalid = false): N/A fuera de PostgreSQL');
         }
@@ -164,6 +183,50 @@ class DespliegueVerificarCommand extends Command
             false
         );
 
+        // 7. Comprobaciones para migraciones del módulo de Estudiantes asignados y expediente
+        $schema = Schema::getFacadeRoot();
+        if ($schema->hasTable('estudiantes') && $schema->hasColumn('estudiantes', 'condicion')) {
+            $condicionesInvalidas = DB::table('estudiantes')
+                ->whereNotNull('condicion')
+                ->whereNotIn('condicion', ['estudiante', 'egresado'])
+                ->count();
+            $bloqueantes += $this->reportarConteo(
+                'Valores inválidos en estudiantes.condicion (bloquea chk_estudiantes_condicion)',
+                $condicionesInvalidas,
+                true
+            );
+        }
+
+        if ($schema->hasTable('empresas')) {
+            $dupEmpresas = DB::select('SELECT nombre_normalizado, COUNT(*) AS total FROM empresas GROUP BY nombre_normalizado HAVING COUNT(*) > 1');
+            $bloqueantes += $this->reportarConteo(
+                'Duplicados en empresas.nombre_normalizado',
+                count($dupEmpresas),
+                true
+            );
+        }
+
+        if ($schema->hasTable('informes_finales')) {
+            $institucionesLargas = (int) (DB::selectOne('SELECT COUNT(*) AS total FROM informes_finales WHERE LENGTH(TRIM(COALESCE(institucion, \'\'))) > 150')->total ?? 0);
+            $bloqueantes += $this->reportarConteo(
+                'Informes finales con institución > 150 caracteres (excede empresas.nombre)',
+                $institucionesLargas,
+                true
+            );
+        }
+
+        $huerfanosCv = $schema->hasTable('curriculum_vitae')
+            ? (int) (DB::selectOne('SELECT COUNT(*) AS total FROM curriculum_vitae c WHERE c.usuario_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = c.usuario_id)')->total ?? 0)
+            : 0;
+        $huerfanosPortafolio = $schema->hasTable('portafolios')
+            ? (int) (DB::selectOne('SELECT COUNT(*) AS total FROM portafolios po WHERE NOT EXISTS (SELECT 1 FROM users u WHERE u.id = po.usuario_id)')->total ?? 0)
+            : 0;
+        $bloqueantes += $this->reportarConteo(
+            'Registros huérfanos en curriculum_vitae o portafolios sin usuario válido',
+            $huerfanosCv + $huerfanosPortafolio,
+            true
+        );
+
         if ($bloqueantes > 0) {
             $this->error("RESULTADO: {$bloqueantes} bloqueante(s) detectado(s). NO ejecutes el despliegue ni las migraciones hasta corregirlos.");
 
@@ -187,5 +250,26 @@ class DespliegueVerificarCommand extends Command
         $this->line("{$etiqueta} {$descripcion}: {$total}");
 
         return 0;
+    }
+
+    private function puedeCrearExtensionPgTrgm(): bool
+    {
+        $permiso = DB::selectOne("
+            SELECT
+                u.usesuper AS es_super,
+                EXISTS (
+                    SELECT 1
+                    FROM pg_database d
+                    WHERE d.datname = current_database()
+                      AND (
+                          d.datdba = (SELECT oid FROM pg_roles WHERE rolname = current_user)
+                          OR has_database_privilege(current_user, d.datname, 'CREATE')
+                      )
+                ) AS puede_db
+            FROM pg_user u
+            WHERE u.usename = current_user
+        ");
+
+        return $permiso !== null && (bool) ($permiso->es_super || $permiso->puede_db);
     }
 }

@@ -52,7 +52,7 @@ class Fase3PanelPrincipalTest extends TestCase
         return [
             'user' => $user,
             'personal' => $personal,
-            'headers' => ['Authorization' => 'Bearer ' . JwtService::generarToken($user)],
+            'headers' => ['Authorization' => 'Bearer '.JwtService::generarToken($user)],
         ];
     }
 
@@ -62,7 +62,7 @@ class Fase3PanelPrincipalTest extends TestCase
         string $pasanteEstado = 'en_proceso',
         string $asignacionEstado = 'activa'
     ): Pasante {
-        $correo = strtolower($codigo) . '@ugb.edu.sv';
+        $correo = strtolower($codigo).'@ugb.edu.sv';
         $user = User::create([
             'nombres' => 'Pasante',
             'apellidos' => $codigo,
@@ -244,7 +244,7 @@ class Fase3PanelPrincipalTest extends TestCase
             ->assertJsonCount(0, 'data');
 
         $this->withHeaders($sup['headers'])->getJson("/api/supervision/estudiantes/{$pasanteSoloColumna->id}")
-            ->assertStatus(403);
+            ->assertStatus(404);
 
         $this->withHeaders($sup['headers'])->postJson('/api/notificaciones', [
             'user_id' => $pasanteSoloColumna->user_id,

@@ -108,6 +108,14 @@ class User extends Authenticatable
     }
 
     /**
+     * Currículum vitae asociado al usuario.
+     */
+    public function curriculumVitae()
+    {
+        return $this->hasOne(CurriculumVitae::class, 'usuario_id', 'id');
+    }
+
+    /**
      * Relación con el registro de personal administrativo del usuario.
      */
     public function personalAdministrativo()

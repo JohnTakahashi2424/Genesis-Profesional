@@ -26,3 +26,23 @@
   Se retiró el botón `Marcar finalizado` / `Reabrir proceso` en `src/components/SupervisorPanel.vue` y se restringió el endpoint únicamente a `vice_decano`. Queda pendiente evaluar si en el módulo de informes/expediente se elimina o traslada completamente esa ruta.
 - **Vistas de Progreso académico y Reportes en supervisión temporalmente en "Próximamente":**
   El código previo de ambas pantallas se movió intacto a `src/components/SupervisorProgreso.vue` y `src/components/SupervisorReportes.vue` (sin importarlos todavía en `SupervisorPanel.vue`) mientras ambas secciones muestran `ProximamenteModulo.vue` y no invocan `/api/supervision/progreso` ni `/api/supervision/reportes`. Se retomarán en el módulo correspondiente.
+- **Sobrescritura de fases del pasante en `GET /api/pasante/estado` (`app/Http/Controllers/PasantiaController.php`):**
+  Al abrir el panel del estudiante, `obtenerEstado()` recalcula y persiste columnas de fases en la tabla `pasantes` mediante escritura dentro de una petición `GET`. Queda intacto por estar el módulo estudiantil fuera de alcance; las fases mostradas al supervisor y vicedecano se calculan en un único punto en `App\Services\ExpedientePasanteService`.
+- **Creación de fichas `pasantes` en `POST /api/supervision/asignar` (corregido en FASE 2):**
+  Se eliminó `sincronizarEstudiantesRegistradosComoPasantes()` de `GET /api/supervision/pasantes-asignacion` (`SupervisionController::pasantesParaAsignacion`), dejándolo estrictamente en solo lectura sobre usuarios activos con rol estudiante/pasante. La ficha en `pasantes` ahora se crea de forma atómica dentro de la transacción de `POST /api/supervision/asignar` si el usuario aún no la tiene.
+
+## 4. Deuda técnica y pendientes del módulo Estudiantes Asignados (FASE 7)
+
+- **`public/assets` con 279 archivos compilados rastreados en Git (Pre-FASE 7):**
+  `public/assets` tiene 279 archivos `.js`/`.css` compilados dentro de Git aunque `/public/assets/` ya figura en `.gitignore`. Queda pendiente limpiarlos aparte con `git rm --cached`, revisando antes que ni Render ni Vercel los necesiten (`vercel.json` publica desde `dist/`).
+
+- **Íconos SVG pendientes de exportar desde Figma (usando inline `<svg>` temporal):**
+  - En `src/assets/icons/` ya están exportados y limpios: `panel.svg`, `estudiantes.svg`, `progreso.svg`, `reportes.svg`, `cerrar-sesion.svg`, `logo-ugb.webp`, `persona.svg`, `flecha-filtro.svg`, `historial.svg`, `enlace-cadena.svg`, `abrir-enlace.svg`.
+  - Faltan por exportar desde Figma (actualmente `<svg>` inline):
+    - `SupervisorEstudiantesLista.vue`: lupa de búsqueda rápida y ojo del botón `"ver detalles"` (tabla y tarjetas móvil).
+    - `SupervisorExpediente.vue`: empresa (maletín), área de pasantía, pin de dirección, correo (sobre), teléfono, educación (birrete), idiomas (bandera), sobre mí, conocimientos, valores profesionales, certificados, logros, e íconos de estado en historial (`Aprobado` / `En revisión`).
+    - `SupervisorPanel.vue`: ícono de agregar pasante (`+`) en la opción `"Asignar pasantes"` del menú de vicedecano.
+
+- **Medición de rendimiento tras cierre de FASE 7 (`genesis_test`, 5.000 pasantes / 50.000 reportes, 50 iteraciones tras 5 de calentamiento):**
+  - Los 7 endpoints en respuesta `200` cumplen `p95 < 300 ms` (`53.55–250.71 ms`) tras aplicar `COUNT(*) OVER()` en `estudiantes` y `pasantes-asignacion`, `UNION` indexable con `pg_trgm`, vinculación directa `pasantes.estudiante_id`, CTE único (`WITH mis_pasantes`) en la huella del supervisor, índices `updated_at` (`2026_12_10_000003`, excluyendo `users` y `estudiantes`) e índices compuestos `(pasante_id, updated_at)` en `reportes` e `informes_finales` (`2026_12_10_000005`, con los que `Resumen (supervisor)` pasa a `p50 = 18.21 ms` / `p95 = 28.34 ms` en `304`).
+  - **`GET /api/supervision/resumen` (`304`, `vice_decano`) — `p50 = 28.68 ms`, `p95 = 55.54 ms` (+11.1% sobre la meta de `50 ms`):** la huella ejecuta 8 agregados escalares globales (incluyendo `50.000` filas de `reportes` vía `Index Only Scan` + `JwtMiddleware`); aunque `p50` es `28.68 ms`, la cola `p95` roza `55 ms` en PostgreSQL local bajo carga de 50 iteraciones seguidas.

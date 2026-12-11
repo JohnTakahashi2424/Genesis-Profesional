@@ -21,17 +21,27 @@ class BloqueB1AccesoTest extends TestCase
     use RefreshDatabase;
 
     private User $alumnoDueno;
+
     private User $alumnoAjeno;
+
     private User $supervisorDueno;
+
     private User $supervisorAjeno;
+
     private User $vicedecano;
+
     private Pasante $pasanteDueno;
+
     private Reporte $reporteDueno;
+
     private InformeFinal $informeDueno;
 
     private array $hdrSupervisorDueno;
+
     private array $hdrSupervisorAjeno;
+
     private array $hdrVicedecano;
+
     private array $hdrAlumnoAjeno;
 
     protected function setUp(): void
@@ -138,7 +148,7 @@ class BloqueB1AccesoTest extends TestCase
             ]);
         } elseif ($rol === 'estudiante' && $correo !== 'alumno.dueno@ugb.edu.sv') {
             Estudiante::create([
-                'codigo_estudiante' => 'SM' . str_pad((string) $user->id, 6, '0', STR_PAD_LEFT),
+                'codigo_estudiante' => 'SM'.str_pad((string) $user->id, 6, '0', STR_PAD_LEFT),
                 'nombres' => $nombres,
                 'apellidos' => $apellidos,
                 'correo_principal' => $correo,
@@ -153,7 +163,7 @@ class BloqueB1AccesoTest extends TestCase
 
     private function authHeaders(User $user): array
     {
-        return ['Authorization' => 'Bearer ' . JwtService::generarToken($user)];
+        return ['Authorization' => 'Bearer '.JwtService::generarToken($user)];
     }
 
     public function test_jwt_middleware_rechaza_usuario_desactivado_y_personal_administrativo_inactivo(): void
@@ -162,7 +172,7 @@ class BloqueB1AccesoTest extends TestCase
         $tokenAlumno = JwtService::generarToken($alumnoInactivo);
         $alumnoInactivo->update(['estado' => 'inactivo']);
 
-        $this->withHeader('Authorization', 'Bearer ' . $tokenAlumno)
+        $this->withHeader('Authorization', 'Bearer '.$tokenAlumno)
             ->getJson('/api/pasante/estado')
             ->assertStatus(403);
 
@@ -170,11 +180,11 @@ class BloqueB1AccesoTest extends TestCase
         $tokenSup = JwtService::generarToken($supInactivo);
         PersonalAdministrativo::where('user_id', $supInactivo->id)->update(['estado' => 'inactivo']);
 
-        $this->withHeader('Authorization', 'Bearer ' . $tokenSup)
+        $this->withHeader('Authorization', 'Bearer '.$tokenSup)
             ->getJson('/api/supervision/resumen')
             ->assertStatus(403);
 
-        $this->withHeader('Authorization', 'Bearer ' . $tokenSup)
+        $this->withHeader('Authorization', 'Bearer '.$tokenSup)
             ->getJson('/api/reportes')
             ->assertStatus(403);
     }
@@ -190,7 +200,6 @@ class BloqueB1AccesoTest extends TestCase
             "/api/reportes?user_id={$this->alumnoDueno->id}",
             "/api/reportes?pasante_id={$this->pasanteDueno->id}",
             "/api/informes-finales?user_id={$this->alumnoDueno->id}",
-            "/api/supervision/estudiantes/{$this->pasanteDueno->id}",
         ];
 
         foreach ($rutasLecturaRecurso as $ruta) {
@@ -199,6 +208,13 @@ class BloqueB1AccesoTest extends TestCase
             $this->withHeaders($this->hdrSupervisorAjeno)->getJson($ruta)->assertStatus(403);
             $this->withHeaders($this->hdrAlumnoAjeno)->getJson($ruta)->assertStatus(403);
         }
+
+        // Expediente: supervisor ajeno recibe 404 unificado (no revela existencia); estudiante sin permiso recibe 403
+        $rutaExpediente = "/api/supervision/estudiantes/{$this->pasanteDueno->id}";
+        $this->withHeaders($this->hdrSupervisorDueno)->getJson($rutaExpediente)->assertStatus(200);
+        $this->withHeaders($this->hdrVicedecano)->getJson($rutaExpediente)->assertStatus(200);
+        $this->withHeaders($this->hdrSupervisorAjeno)->getJson($rutaExpediente)->assertStatus(404);
+        $this->withHeaders($this->hdrAlumnoAjeno)->getJson($rutaExpediente)->assertStatus(403);
 
         // Listados sin filtro: supervisor ajeno ve 0 elementos del alumno dueño
         $this->withHeaders($this->hdrSupervisorAjeno)
