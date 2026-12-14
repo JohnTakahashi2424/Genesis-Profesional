@@ -286,6 +286,14 @@ class DespliegueVerificarCommand extends Command
             true
         );
 
+        // 8. Extensión GD con soporte JPEG y WebP (solo informativo sobre el PHP local)
+        $faltantesGd = self::formatosGdFaltantes();
+        if ($faltantesGd !== []) {
+            $this->line('[AVISO] GD de este PHP (local) sin soporte: '.implode(', ', $faltantesGd));
+        } else {
+            $this->line('[OK] GD de este PHP (local) con JPEG y WebP');
+        }
+
         if ($bloqueantes > 0) {
             $this->error("RESULTADO: {$bloqueantes} bloqueante(s) detectado(s). NO ejecutes el despliegue ni las migraciones hasta corregirlos.");
 
@@ -335,5 +343,24 @@ class DespliegueVerificarCommand extends Command
         ");
 
         return $permiso !== null && (bool) ($permiso->es_super || $permiso->puede_db);
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $gdInfo
+     * @return list<string>
+     */
+    public static function formatosGdFaltantes(?array $gdInfo = null): array
+    {
+        $info = $gdInfo ?? (function_exists('gd_info') ? gd_info() : []);
+        $faltantes = [];
+
+        if (empty($info['JPEG Support'])) {
+            $faltantes[] = 'JPEG Support';
+        }
+        if (empty($info['WebP Support'])) {
+            $faltantes[] = 'WebP Support';
+        }
+
+        return $faltantes;
     }
 }

@@ -13,6 +13,7 @@ use App\Services\JwtService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Tests\TestCase;
 
 class Fase4FotoPerfilTest extends TestCase
@@ -323,5 +324,33 @@ class Fase4FotoPerfilTest extends TestCase
         $this->withHeaders($sup['headers'])->post('/api/perfil/foto', [
             'foto' => UploadedFile::fake()->createWithContent('a11.png', $png),
         ])->assertStatus(429);
+    }
+
+    public function test_registra_warning_sin_datos_personales_cuando_gd_no_puede_decodificar_jpeg(): void
+    {
+        $sup = $this->crearPersonal('gd.fail@ugb.edu.sv', 'supervisor', 'Gd', 'Fallo');
+
+        // Cabecera JPEG válida (SOI + APP0 + SOF0 40x30) pero sin tablas/scan SOS para forzar fallo en imagecreatefromstring
+        $jpegIncompleto = "\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"
+            ."\xff\xc0\x00\x0b\x08\x00\x1e\x00\x28\x01\x01\x11\x00"
+            ."\xff\xd9";
+
+        Log::spy();
+
+        $this->withHeaders($sup['headers'])->postJson('/api/perfil/foto', [
+            'foto' => UploadedFile::fake()->createWithContent('corrupto.jpg', $jpegIncompleto),
+        ])->assertStatus(422)
+            ->assertJsonPath('mensaje', 'No se pudo decodificar ni optimizar la imagen enviada.');
+
+        Log::shouldHaveReceived('warning')
+            ->once()
+            ->withArgs(function (string $mensaje, array $contexto): bool {
+                return str_contains($mensaje, 'GD no pudo decodificar')
+                    && ($contexto['mime'] ?? null) === 'image/jpeg'
+                    && is_string($contexto['error'] ?? null)
+                    && $contexto['error'] !== ''
+                    && ! array_key_exists('user_id', $contexto)
+                    && ! array_key_exists('correo', $contexto);
+            });
     }
 }
