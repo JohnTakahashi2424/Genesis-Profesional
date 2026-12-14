@@ -6,7 +6,9 @@ import {
   calcularSiguienteIndiceLista,
   obtenerAvisoEmpresaExistente,
   obtenerAvisoReasignacion,
+  normalizarEncargadoNombre,
   obtenerFechaMaximaPasantia,
+  validarEncargadoNombre,
   validarFormularioAsignacion
 } from '../../src/utils/asignacionVicedecano.js'
 
@@ -20,6 +22,7 @@ test('validarFormularioAsignacion exige campos obligatorios y valida área del c
   assert.ok(vacio.errores.supervisor)
   assert.ok(vacio.errores.area)
   assert.ok(vacio.errores.empresa)
+  assert.ok(vacio.errores.encargado_nombre)
   assert.ok(vacio.errores.fecha_inicio)
 
   const otroVacio = validarFormularioAsignacion(
@@ -43,6 +46,7 @@ test('validarFormularioAsignacion exige campos obligatorios y valida área del c
       area_seleccion: '2',
       area_otro: '',
       empresa: 'Banco Agrícola',
+      encargado_nombre: 'Ing. Ana Ramírez',
       fecha_inicio: '2026-06-01',
       observaciones: 'Inicio ciclo I'
     },
@@ -58,6 +62,7 @@ test('validarFormularioAsignacion exige campos obligatorios y valida área del c
       area_seleccion: VALOR_AREA_OTRO,
       area_otro: '  Ciencia de Datos ',
       empresa: 'CASS',
+      encargado_nombre: 'María López',
       fecha_inicio: '2026-06-01'
     },
     { fechaMaxima: fechaMax }
@@ -153,4 +158,44 @@ test('calcularSiguienteIndiceLista navega opciones con flechas de arriba y abajo
   assert.equal(calcularSiguienteIndiceLista(2, 3, 'down'), 0)
   assert.equal(calcularSiguienteIndiceLista(0, 3, 'up'), 2)
   assert.equal(calcularSiguienteIndiceLista(2, 3, 'up'), 1)
+})
+
+test('validarEncargadoNombre acepta títulos y nombres compuestos y rechaza valores inválidos', () => {
+  for (const valido of ['Ing. Ana Ramírez', 'Lic. José-Luis Pérez', 'María López', 'Ñoño Güell', 'Ana M.']) {
+    assert.equal(validarEncargadoNombre(valido), '', valido)
+  }
+
+  for (const invalido of ['...', '--', '123', '<b>Ana</b>', "O'Neill", 'Ana2', 'Ana..López', '-Ana']) {
+    assert.match(validarEncargadoNombre(invalido), /solo admite letras/, invalido)
+  }
+
+  assert.equal(validarEncargadoNombre('   '), 'El encargado en la empresa es obligatorio.')
+  assert.equal(validarEncargadoNombre('', { obligatorio: false }), '')
+  assert.match(validarEncargadoNombre('a'.repeat(151)), /150/)
+  assert.equal(validarEncargadoNombre('a'.repeat(150)), '')
+  assert.equal(normalizarEncargadoNombre('  Ing.   Ana \t Ramírez '), 'Ing. Ana Ramírez')
+})
+
+test('al corregir, el encargado es opcional si no estaba registrado y obligatorio si ya existía', () => {
+  const base = { area_seleccion: '1', empresa: 'CASS', fecha_inicio: '2026-06-01' }
+  const fechaMaxima = '2027-12-10'
+
+  const antiguoSinEncargado = validarFormularioAsignacion(
+    { ...base, encargado_nombre: '' },
+    { modo: 'editar', fechaMaxima, encargadoObligatorio: false }
+  )
+  assert.equal(antiguoSinEncargado.valido, true)
+
+  const vaciarExistente = validarFormularioAsignacion(
+    { ...base, encargado_nombre: '' },
+    { modo: 'editar', fechaMaxima, encargadoObligatorio: true }
+  )
+  assert.equal(vaciarExistente.valido, false)
+  assert.ok(vaciarExistente.errores.encargado_nombre)
+
+  const invalidoAunqueOpcional = validarFormularioAsignacion(
+    { ...base, encargado_nombre: '<b>Ana</b>' },
+    { modo: 'editar', fechaMaxima, encargadoObligatorio: false }
+  )
+  assert.equal(invalidoAunqueOpcional.valido, false)
 })

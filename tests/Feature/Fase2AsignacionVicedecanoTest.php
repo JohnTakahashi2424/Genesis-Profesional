@@ -148,6 +148,7 @@ class Fase2AsignacionVicedecanoTest extends TestCase
                 'supervisor_id' => $sup['user']->id,
                 'area_id' => $areaBackend->id,
                 'empresa' => $idx === 0 ? 'Empresa Alfa' : 'Empresa Beta',
+                'encargado_nombre' => 'Ing. Ana Ramírez',
                 'fecha_inicio' => '2026-06-01',
             ])->assertStatus(200);
         }
@@ -215,6 +216,7 @@ class Fase2AsignacionVicedecanoTest extends TestCase
             'supervisor_id' => $sup['user']->id,
             'area_id' => $areaBackend->id,
             'empresa' => 'CASS',
+            'encargado_nombre' => 'Ing. Ana Ramírez',
             'fecha_inicio' => '2026-06-01',
         ])->assertStatus(200)
             ->assertJsonPath('data.area', 'Backend');
@@ -244,6 +246,7 @@ class Fase2AsignacionVicedecanoTest extends TestCase
             'supervisor_id' => $sup['user']->id,
             'area_otro' => '  BaCkEnD  ',
             'empresa' => 'CASS',
+            'encargado_nombre' => 'Ing. Ana Ramírez',
             'fecha_inicio' => '2026-06-01',
         ])->assertStatus(200)
             ->assertJsonPath('data.area', 'Backend');
@@ -260,6 +263,7 @@ class Fase2AsignacionVicedecanoTest extends TestCase
             'supervisor_id' => $sup['user']->id,
             'area_otro' => '  ciencia   de  datos ',
             'empresa' => 'KCK',
+            'encargado_nombre' => 'Ing. Ana Ramírez',
             'fecha_inicio' => '2026-06-05',
         ])->assertStatus(200)
             ->assertJsonPath('data.area', 'ciencia de datos');
@@ -269,6 +273,7 @@ class Fase2AsignacionVicedecanoTest extends TestCase
             'supervisor_id' => $sup['user']->id,
             'area_otro' => 'CIENCIA DE DATOS',
             'empresa' => 'KCK',
+            'encargado_nombre' => 'Ing. Ana Ramírez',
             'fecha_inicio' => '2026-06-06',
         ])->assertStatus(200)
             ->assertJsonPath('data.area', 'CIENCIA DE DATOS');
@@ -308,6 +313,7 @@ class Fase2AsignacionVicedecanoTest extends TestCase
             'area_id' => $areaBackend->id,
             'area_otro' => 'Robótica',
             'empresa' => 'CASS',
+            'encargado_nombre' => 'Ing. Ana Ramírez',
             'fecha_inicio' => '2026-06-01',
         ])->assertStatus(422);
     }
@@ -322,6 +328,7 @@ class Fase2AsignacionVicedecanoTest extends TestCase
             'user_id' => $est['user']->id,
             'supervisor_id' => $sup['user']->id,
             'empresa' => 'CASS',
+            'encargado_nombre' => 'Ing. Ana Ramírez',
             'fecha_inicio' => '2026-06-01',
         ])->assertStatus(422);
     }
@@ -342,6 +349,7 @@ class Fase2AsignacionVicedecanoTest extends TestCase
             'supervisor_id' => $sup['user']->id,
             'area_id' => $areaBackend->id,
             'empresa' => '  cass  ',
+            'encargado_nombre' => 'Ing. Ana Ramírez',
             'fecha_inicio' => '2026-06-01',
         ])->assertStatus(200)
             ->assertJsonPath('data.empresa', 'CASS');
@@ -354,6 +362,7 @@ class Fase2AsignacionVicedecanoTest extends TestCase
             'supervisor_id' => $sup['user']->id,
             'area_id' => $areaBackend->id,
             'empresa' => 'Banco Agrícola',
+            'encargado_nombre' => 'Ing. Ana Ramírez',
             'fecha_inicio' => '2026-06-01',
         ])->assertStatus(200)
             ->assertJsonPath('data.empresa', 'Banco Agrícola');
@@ -373,6 +382,7 @@ class Fase2AsignacionVicedecanoTest extends TestCase
             'supervisor_id' => $sup['user']->id,
             'area_id' => $areaBackend->id,
             'empresa' => 'CASS',
+            'encargado_nombre' => 'Ing. Ana Ramírez',
             'fecha_inicio' => '1999-12-31',
         ])->assertStatus(422);
 
@@ -381,6 +391,7 @@ class Fase2AsignacionVicedecanoTest extends TestCase
             'supervisor_id' => $sup['user']->id,
             'area_id' => $areaBackend->id,
             'empresa' => 'CASS',
+            'encargado_nombre' => 'Ing. Ana Ramírez',
             'fecha_inicio' => now()->addYears(2)->toDateString(),
         ])->assertStatus(422);
     }
@@ -398,6 +409,7 @@ class Fase2AsignacionVicedecanoTest extends TestCase
             'supervisor_id' => $supA['user']->id,
             'area_id' => $areaBackend->id,
             'empresa' => 'CASS',
+            'encargado_nombre' => 'Ing. Ana Ramírez',
             'fecha_inicio' => '2026-06-01',
         ])->assertStatus(422);
 
@@ -406,6 +418,7 @@ class Fase2AsignacionVicedecanoTest extends TestCase
             'supervisor_id' => $supA['user']->id,
             'area_id' => $areaBackend->id,
             'empresa' => 'CASS',
+            'encargado_nombre' => 'Ing. Ana Ramírez',
             'fecha_inicio' => '2026-06-01',
         ])->assertStatus(422);
     }
@@ -423,6 +436,7 @@ class Fase2AsignacionVicedecanoTest extends TestCase
             'supervisor_id' => $supUserInactivo['user']->id,
             'area_id' => $areaBackend->id,
             'empresa' => 'CASS',
+            'encargado_nombre' => 'Ing. Ana Ramírez',
             'fecha_inicio' => '2026-06-01',
         ])->assertStatus(422);
 
@@ -431,6 +445,7 @@ class Fase2AsignacionVicedecanoTest extends TestCase
             'supervisor_id' => $supPersInactivo['user']->id,
             'area_id' => $areaBackend->id,
             'empresa' => 'CASS',
+            'encargado_nombre' => 'Ing. Ana Ramírez',
             'fecha_inicio' => '2026-06-01',
         ])->assertStatus(422);
     }
@@ -451,6 +466,7 @@ class Fase2AsignacionVicedecanoTest extends TestCase
             'supervisor_id' => $sup['user']->id,
             'area_id' => $areaBackend->id,
             'empresa' => 'CASS',
+            'encargado_nombre' => 'Ing. Ana Ramírez',
             'fecha_inicio' => '2026-06-01',
         ])->assertStatus(200);
 
@@ -497,6 +513,7 @@ class Fase2AsignacionVicedecanoTest extends TestCase
             'supervisor_id' => $sup['user']->id,
             'area_id' => $areaBackend->id,
             'empresa' => 'CASS',
+            'encargado_nombre' => 'Ing. Ana Ramírez',
             'fecha_inicio' => '2026-06-01',
             'observaciones' => 'Asignación inmediata',
         ])->assertStatus(200);
@@ -517,7 +534,7 @@ class Fase2AsignacionVicedecanoTest extends TestCase
             ->assertJsonPath('data.0.nombre', 'Dallana Campos')
             ->assertJsonPath('data.0.area', 'Backend')
             ->assertJsonPath('data.0.empresa', 'CASS')
-            ->assertJsonPath('data.0.encargado', 'Juan Herrera')
+            ->assertJsonPath('data.0.encargado', 'Ing. Ana Ramírez')
             ->assertJsonPath('data.0.fecha_inicio', '2026-06-01');
     }
 }

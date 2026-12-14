@@ -4,6 +4,7 @@
 
 export const FECHA_MINIMA_PASANTIA = '2000-01-01'
 export const MAX_EMPRESA_CHARS = 150
+export const MAX_ENCARGADO_CHARS = 150
 export const MAX_AREA_OTRO_CHARS = 100
 export const MAX_OBSERVACIONES_CHARS = 500
 export const VALOR_AREA_OTRO = '__otro__'
@@ -102,6 +103,39 @@ export const calcularSiguienteIndiceLista = (indiceActual, totalOpciones, direcc
 }
 
 /**
+ * Mismo patrón que el backend (SupervisionController::PATRON_ENCARGADO_NOMBRE):
+ * letras con tildes, diéresis y ñ separadas por espacio, guion, punto o punto y espacio
+ * ("Ing. Ana Ramírez", "Lic. José-Luis Pérez"), con punto final opcional.
+ */
+const LETRAS_ENCARGADO = 'A-Za-zÁÉÍÓÚÜÑáéíóúüñ'
+export const PATRON_ENCARGADO_NOMBRE = new RegExp(
+  `^[${LETRAS_ENCARGADO}]+(?:(?:\\. ?| |-)[${LETRAS_ENCARGADO}]+)*\\.?$`
+)
+
+/**
+ * Recorta y colapsa espacios del nombre del encargado, igual que el backend.
+ */
+export const normalizarEncargadoNombre = (valor) => String(valor ?? '').trim().replace(/\s+/g, ' ')
+
+/**
+ * Devuelve el mensaje de error del encargado en la empresa o '' si es válido.
+ * Con obligatorio = false, un valor vacío se considera válido (no se envía).
+ */
+export const validarEncargadoNombre = (valor, { obligatorio = true } = {}) => {
+  const limpio = normalizarEncargadoNombre(valor)
+  if (!limpio) {
+    return obligatorio ? 'El encargado en la empresa es obligatorio.' : ''
+  }
+  if (limpio.length > MAX_ENCARGADO_CHARS) {
+    return `El encargado en la empresa no puede superar ${MAX_ENCARGADO_CHARS} caracteres.`
+  }
+  if (!PATRON_ENCARGADO_NOMBRE.test(limpio)) {
+    return 'El encargado en la empresa solo admite letras, espacios, puntos y guiones.'
+  }
+  return ''
+}
+
+/**
  * Valida los campos de asignación o corrección de datos de pasantía
  * con las mismas reglas estrictas del backend.
  */
@@ -139,6 +173,13 @@ export const validarFormularioAsignacion = (form = {}, opciones = {}) => {
     errores.empresa = 'El nombre de la empresa es obligatorio.'
   } else if (empresaLimpia.length > MAX_EMPRESA_CHARS) {
     errores.empresa = `El nombre de la empresa no puede superar ${MAX_EMPRESA_CHARS} caracteres.`
+  }
+
+  // Obligatorio al asignar. Al corregir, solo si ya estaba registrado (no se puede vaciar).
+  const encargadoObligatorio = modo === 'crear' || opciones.encargadoObligatorio === true
+  const errorEncargado = validarEncargadoNombre(form.encargado_nombre, { obligatorio: encargadoObligatorio })
+  if (errorEncargado) {
+    errores.encargado_nombre = errorEncargado
   }
 
   const fecha = String(form.fecha_inicio || '').trim()

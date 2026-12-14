@@ -199,6 +199,7 @@ class Fase7PermisosYRendimientoTest extends TestCase
             'supervisor_id' => $supAjeno['user']->id,
             'area_id' => $areaBackend->id,
             'empresa' => 'CASS',
+            'encargado_nombre' => 'Ing. Ana Ramírez',
             'fecha_inicio' => '2026-06-15',
         ];
         $payloadPatch = ['empresa' => 'CASS Actualizada'];

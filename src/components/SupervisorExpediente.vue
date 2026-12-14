@@ -310,6 +310,18 @@ onUnmounted(() => {
                   <span>Supervisor: {{ expediente.supervisor || 'Sin dato' }}</span>
                 </div>
                 <div class="flex items-center gap-2">
+                  <span
+                    aria-hidden="true"
+                    class="inline-block w-4 h-4 text-black shrink-0"
+                    :style="estiloIconoMascara(iconoPersona)"
+                  />
+                  <span>
+                    Encargado en la empresa:
+                    <template v-if="expediente.encargado">{{ expediente.encargado }}</template>
+                    <span v-else class="text-gray-400">Sin registrar</span>
+                  </span>
+                </div>
+                <div class="flex items-center gap-2">
                   <svg aria-hidden="true" class="w-4 h-4 text-black shrink-0" viewBox="0 0 24 24" fill="currentColor">
                     <path d="M10 4h4a2 2 0 0 1 2 2v1h4a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h4V6a2 2 0 0 1 2-2Zm0 3h4V6h-4v1Z" />
                   </svg>

@@ -26,7 +26,7 @@ class Fase1EstudiantesSchemaTest extends TestCase
         $this->assertTrue(Schema::hasTable('empresas'));
         $this->assertTrue(Schema::hasTable('accesos_expediente'));
         $this->assertTrue(Schema::hasColumns('pasantes', ['empresa_id', 'area_id', 'area_otro', 'fecha_inicio_pasantia']));
-        $this->assertFalse(Schema::hasColumn('pasantes', 'encargado_nombre'));
+        $this->assertTrue(Schema::hasColumn('pasantes', 'encargado_nombre'));
         $this->assertTrue(Schema::hasColumn('estudiantes', 'condicion'));
 
         $nombres = AreaPasantia::orderBy('orden')->pluck('nombre')->all();
