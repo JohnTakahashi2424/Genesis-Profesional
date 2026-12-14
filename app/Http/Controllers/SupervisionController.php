@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\AccesoExpediente;
 use App\Models\AreaPasantia;
 use App\Models\AsignacionSupervision;
+use App\Models\AuditoriaUsuario;
 use App\Models\Empresa;
 use App\Models\FotoPerfil;
 use App\Models\InformeFinal;
@@ -327,6 +328,7 @@ class SupervisionController extends Controller
                 'pasantes.estudiante_id',
                 'pasantes.supervisor_id',
                 'pasantes.empresa_id',
+                'pasantes.encargado_nombre',
                 'pasantes.area_id',
                 'pasantes.area_otro',
                 'pasantes.fecha_inicio_pasantia',
@@ -1012,6 +1014,7 @@ class SupervisionController extends Controller
                 'area_otro' => $pasante?->area_otro,
                 'empresa_id' => $pasante?->empresa_id ? (int) $pasante->empresa_id : null,
                 'empresa' => $pasante?->empresa?->nombre,
+                'encargado_nombre' => $pasante?->encargado_nombre,
                 'fecha_inicio' => $pasante ? $expedienteService->calcularFechaInicio($pasante) : null,
                 'supervisor_id' => $asignacionActiva?->supervisor_id ? (int) $asignacionActiva->supervisor_id : null,
                 'supervisor_nombre' => $supNombre !== '' ? $supNombre : null,
@@ -1089,6 +1092,16 @@ class SupervisionController extends Controller
             ], 422);
         }
 
+        $encargadoResuelto = $this->validarEncargadoNombre($request->input('encargado_nombre'));
+        if (isset($encargadoResuelto['error'])) {
+            return response()->json([
+                'exito' => false,
+                'mensaje' => $encargadoResuelto['error'],
+                'errores' => ['encargado_nombre' => [$encargadoResuelto['error']]],
+            ], 422);
+        }
+        $encargadoNombre = $encargadoResuelto['valor'];
+
         $fechaInicio = Carbon::parse((string) $request->input('fecha_inicio'))->format('Y-m-d');
 
         $supervisorUser = User::with('personalAdministrativo')->find((int) $request->input('supervisor_id'));
@@ -1109,6 +1122,7 @@ class SupervisionController extends Controller
         $observaciones = $request->filled('observaciones') ? trim((string) $request->input('observaciones')) : null;
         $supervisorNombre = trim("{$supervisorUser->nombres} {$supervisorUser->apellidos}");
         $userIds = $objetivos['user_ids'];
+        $ip = $request->ip();
 
         $resultado = DB::transaction(function () use (
             $userIds,
@@ -1118,7 +1132,9 @@ class SupervisionController extends Controller
             $observaciones,
             $areaResuelta,
             $empresaLimpia,
-            $fechaInicio
+            $encargadoNombre,
+            $fechaInicio,
+            $ip
         ) {
             $empresa = $this->resolverOCrearEmpresa($empresaLimpia);
 
@@ -1141,6 +1157,7 @@ class SupervisionController extends Controller
                 /** @var User $usuario */
                 $usuario = $usuarios->get($userId);
                 $pasante = $pasantesExistentes->get($userId);
+                $encargadoAnterior = $pasante?->encargado_nombre;
 
                 if ($pasante === null) {
                     $tieneCv = $usuario->curriculumVitae !== null;
@@ -1149,6 +1166,7 @@ class SupervisionController extends Controller
                         'estudiante_id' => $usuario->estudiante?->id,
                         'supervisor_id' => $supervisorUser->id,
                         'empresa_id' => $empresa->id,
+                        'encargado_nombre' => $encargadoNombre,
                         'area_id' => $areaResuelta['area_id'],
                         'area_otro' => $areaResuelta['area_otro'],
                         'fecha_inicio_pasantia' => $fechaInicio,
@@ -1166,11 +1184,14 @@ class SupervisionController extends Controller
                     $pasante->update([
                         'supervisor_id' => $supervisorUser->id,
                         'empresa_id' => $empresa->id,
+                        'encargado_nombre' => $encargadoNombre,
                         'area_id' => $areaResuelta['area_id'],
                         'area_otro' => $areaResuelta['area_otro'],
                         'fecha_inicio_pasantia' => $fechaInicio,
                     ]);
                 }
+
+                $this->auditarCambioEncargado($authUserId, $pasante, $encargadoAnterior, $encargadoNombre, $ip);
 
                 $pasante->setRelation('user', $usuario);
                 if ($usuario->relationLoaded('estudiante')) {
@@ -1245,13 +1266,15 @@ class SupervisionController extends Controller
                 'pasante_id' => $resultado['pasantes'][0]->id ?? null,
                 'area' => $expedienteService->calcularArea($resultado['pasantes'][0]),
                 'empresa' => $resultado['empresa']->nombre,
+                'encargado_nombre' => $encargadoNombre,
                 'fecha_inicio' => $fechaInicio,
             ],
         ]);
     }
 
     /**
-     * Permite al Vicedecano corregir área, empresa o fecha de inicio sin reasignar supervisor.
+     * Permite al Vicedecano corregir área, empresa, encargado en la empresa o fecha de inicio
+     * sin reasignar supervisor. El cambio de encargado queda auditado.
      * PATCH /api/supervision/asignaciones/{pasanteId}
      */
     public function actualizarAsignacion(
@@ -1277,11 +1300,12 @@ class SupervisionController extends Controller
         $tocaArea = array_key_exists('area_id', $input) || array_key_exists('area_otro', $input);
         $tocaEmpresa = array_key_exists('empresa', $input);
         $tocaFecha = array_key_exists('fecha_inicio', $input);
+        $tocaEncargado = array_key_exists('encargado_nombre', $input);
 
-        if (! $tocaArea && ! $tocaEmpresa && ! $tocaFecha) {
+        if (! $tocaArea && ! $tocaEmpresa && ! $tocaFecha && ! $tocaEncargado) {
             return response()->json([
                 'exito' => false,
-                'mensaje' => 'Debes enviar al menos un campo para corregir (área, empresa o fecha de inicio).',
+                'mensaje' => 'Debes enviar al menos un campo para corregir (área, empresa, encargado o fecha de inicio).',
             ], 422);
         }
 
@@ -1337,12 +1361,30 @@ class SupervisionController extends Controller
             $empresaLimpia = null;
         }
 
+        $encargadoNombre = null;
+        if ($tocaEncargado) {
+            $encargadoResuelto = $this->validarEncargadoNombre($input['encargado_nombre']);
+            if (isset($encargadoResuelto['error'])) {
+                return response()->json([
+                    'exito' => false,
+                    'mensaje' => $encargadoResuelto['error'],
+                    'errores' => ['encargado_nombre' => [$encargadoResuelto['error']]],
+                ], 422);
+            }
+            $encargadoNombre = $encargadoResuelto['valor'];
+            $cambios['encargado_nombre'] = $encargadoNombre;
+        }
+
         if ($tocaFecha) {
             $cambios['fecha_inicio_pasantia'] = Carbon::parse((string) $request->input('fecha_inicio'))->format('Y-m-d');
         }
 
-        $pasanteActualizado = DB::transaction(function () use ($pasante, $cambios, $empresaLimpia) {
+        $authUserId = (int) $this->obtenerUsuarioIdJwt($request);
+        $ip = $request->ip();
+
+        $pasanteActualizado = DB::transaction(function () use ($pasante, $cambios, $empresaLimpia, $encargadoNombre, $authUserId, $ip) {
             $locked = Pasante::where('id', $pasante->id)->lockForUpdate()->firstOrFail();
+            $encargadoAnterior = $locked->encargado_nombre;
 
             if ($empresaLimpia !== null) {
                 $empresa = $this->resolverOCrearEmpresa($empresaLimpia);
@@ -1351,11 +1393,16 @@ class SupervisionController extends Controller
 
             $locked->update($cambios);
 
+            if ($encargadoNombre !== null) {
+                $this->auditarCambioEncargado($authUserId, $locked, $encargadoAnterior, $encargadoNombre, $ip);
+            }
+
             return $locked->fresh(['user', 'estudiante', 'empresa', 'areaPasantia', 'asignacionActiva.supervisor']);
         });
 
         $sup = $pasanteActualizado->asignacionActiva?->supervisor;
-        $encargado = $sup ? trim("{$sup->nombres} {$sup->apellidos}") : ExpedientePasanteService::SIN_DATO;
+        $supervisorNombre = $sup ? trim("{$sup->nombres} {$sup->apellidos}") : '';
+        $encargadoActual = trim((string) ($pasanteActualizado->encargado_nombre ?? ''));
 
         return response()->json([
             'exito' => true,
@@ -1366,7 +1413,10 @@ class SupervisionController extends Controller
                 'empresa' => $pasanteActualizado->empresa?->nombre ?? ExpedientePasanteService::SIN_DATO,
                 'fecha_inicio' => $expedienteService->calcularFechaInicio($pasanteActualizado),
                 'supervisor_id' => $pasanteActualizado->supervisor_id ? (int) $pasanteActualizado->supervisor_id : null,
-                'encargado' => $encargado !== '' ? $encargado : ExpedientePasanteService::SIN_DATO,
+                'supervisor' => $supervisorNombre !== '' ? $supervisorNombre : ExpedientePasanteService::SIN_DATO,
+                // Encargado en la empresa: null si no se ha registrado; nunca el supervisor.
+                'encargado_nombre' => $encargadoActual !== '' ? $encargadoActual : null,
+                'encargado' => $encargadoActual !== '' ? $encargadoActual : null,
             ],
         ]);
     }
@@ -2064,6 +2114,84 @@ class SupervisionController extends Controller
         $estado = strtolower(trim((string) $user->estado));
 
         return in_array($rol, ['estudiante', 'pasante'], true) && $estado === 'activo';
+    }
+
+    /**
+     * Letras (con tildes, diéresis y ñ) separadas por un espacio, un guion, un punto o
+     * un punto seguido de espacio ("Ing. Ana Ramírez", "Lic. José-Luis Pérez"); admite
+     * un punto final ("Ana M."). Rechaza dígitos, apóstrofos, HTML y secuencias como
+     * "..." o "--".
+     */
+    public const PATRON_ENCARGADO_NOMBRE = '/^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+(?:(?:\. ?| |-)[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+)*\.?$/u';
+
+    public const ENCARGADO_NOMBRE_MAX = 150;
+
+    /**
+     * Normaliza (trim y espacios colapsados) y valida el nombre del encargado en la empresa.
+     *
+     * @return array{valor: string}|array{error: string}
+     */
+    private function validarEncargadoNombre(mixed $valor): array
+    {
+        if ($valor !== null && ! is_string($valor)) {
+            return ['error' => 'El encargado en la empresa debe ser un texto.'];
+        }
+
+        $limpio = trim((string) preg_replace('/\s+/u', ' ', (string) $valor));
+
+        if ($limpio === '') {
+            return ['error' => 'El encargado en la empresa es obligatorio.'];
+        }
+
+        if (mb_strlen($limpio, 'UTF-8') > self::ENCARGADO_NOMBRE_MAX) {
+            return ['error' => 'El encargado en la empresa no puede superar los '.self::ENCARGADO_NOMBRE_MAX.' caracteres.'];
+        }
+
+        if (preg_match(self::PATRON_ENCARGADO_NOMBRE, $limpio) !== 1) {
+            return ['error' => 'El encargado en la empresa solo admite letras, espacios, puntos y guiones.'];
+        }
+
+        return ['valor' => $limpio];
+    }
+
+    /**
+     * Registra en auditoria_usuarios el cambio de encargado en la empresa. Usa un savepoint
+     * propio: si la auditoría falla, se registra en el log y el cambio del pasante se
+     * conserva (por ejemplo, un pasante sin cuenta todavía tiene user_id NULL).
+     */
+    private function auditarCambioEncargado(
+        int $actorUserId,
+        Pasante $pasante,
+        ?string $anterior,
+        string $nuevo,
+        ?string $ip
+    ): void {
+        if ($anterior === $nuevo) {
+            return;
+        }
+
+        try {
+            DB::transaction(function () use ($actorUserId, $pasante, $anterior, $nuevo, $ip): void {
+                AuditoriaUsuario::create([
+                    'actor_user_id' => $actorUserId > 0 ? $actorUserId : null,
+                    'objetivo_user_id' => $pasante->user_id ? (int) $pasante->user_id : null,
+                    'objetivo_personal_id' => null,
+                    'accion' => 'actualizar_encargado_empresa',
+                    'valor_anterior' => [
+                        'pasante_id' => (int) $pasante->id,
+                        'encargado_nombre' => $anterior,
+                    ],
+                    'valor_nuevo' => [
+                        'pasante_id' => (int) $pasante->id,
+                        'encargado_nombre' => $nuevo,
+                    ],
+                    'ip' => $ip,
+                    'created_at' => now(),
+                ]);
+            });
+        } catch (\Throwable $e) {
+            Log::warning('No se pudo auditar el cambio de encargado del pasante '.$pasante->id.': '.$e->getMessage());
+        }
     }
 
     private function resolverOCrearEmpresa(string $nombre): Empresa

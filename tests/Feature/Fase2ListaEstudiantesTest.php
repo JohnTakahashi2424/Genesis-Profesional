@@ -198,6 +198,7 @@ class Fase2ListaEstudiantesTest extends TestCase
         // 2. Fase 2: Proceso (tiene reporte en Backend, pero área asignada en pasantes es UX/UI)
         $p2 = $this->crearPasanteConContexto('SMF612', 'Beatriz', 'Benítez', $supA['user']->id, 'en_proceso', $empresaCass, $areaUx->id, null, '2026-01-10');
         $this->crearReporte($p2, 'Backend', 'Enviado');
+        $p2['pasante']->update(['encargado_nombre' => 'Lic. María López']);
 
         // 3. Fase 3: Informe final con área "Otro" = "DevOps" y base64 en CV
         $p3 = $this->crearPasanteConContexto('SMF613', 'Camila', 'Castro', $supA['user']->id, 'en_proceso', $empresaKck, null, 'DevOps', '2026-02-15');
@@ -257,7 +258,9 @@ class Fase2ListaEstudiantesTest extends TestCase
         $this->assertSame('Sin dato', $item0['area']); // No toma reporte borrador ni area de reportes
         $this->assertSame('fase_1', $item0['fase']['codigo']);
         $this->assertSame('Sin dato', $item0['empresa']);
-        $this->assertSame('Juan Herrera', $item0['encargado']); // Encargado = supervisor asignado
+        // Encargado = persona de la empresa; sin registrar es null y nunca el supervisor
+        $this->assertArrayHasKey('encargado', $item0);
+        $this->assertNull($item0['encargado']);
         $this->assertNull($item0['fecha_inicio']);
         $this->assertNull($item0['foto_url']);
         $this->assertArrayNotHasKey('supervisor', $item0);
@@ -268,7 +271,7 @@ class Fase2ListaEstudiantesTest extends TestCase
         $this->assertSame('UX/UI', $item1['area']); // Viene de area_id, no del reporte ('Backend')
         $this->assertSame('fase_2', $item1['fase']['codigo']);
         $this->assertSame('CASS', $item1['empresa']);
-        $this->assertSame('Juan Herrera', $item1['encargado']);
+        $this->assertSame('Lic. María López', $item1['encargado']);
         $this->assertSame('2026-01-10', $item1['fecha_inicio']); // Fecha de pasantes.fecha_inicio_pasantia
         $this->assertSame('/api/supervision/estudiantes/'.$p2['pasante']->id.'/foto?v=abcdef123456', $item1['foto_url']);
 
@@ -311,7 +314,8 @@ class Fase2ListaEstudiantesTest extends TestCase
             ->assertStatus(200)
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.pasante_id', $p4['pasante']->id)
-            ->assertJsonPath('data.0.encargado', 'Marta Flores');
+            ->assertJsonPath('data.0.supervisor', 'Marta Flores')
+            ->assertJsonPath('data.0.encargado', null);
 
         $this->withHeaders($supA['headers'])
             ->getJson('/api/supervision/estudiantes?search='.urlencode('%'))
@@ -351,7 +355,7 @@ class Fase2ListaEstudiantesTest extends TestCase
             ->assertJsonPath('meta.total_asignados', 4)
             ->assertJsonPath('meta.total_filtrado', 1)
             ->assertJsonPath('data.0.pasante_id', $p4['pasante']->id)
-            ->assertJsonPath('data.0.encargado', 'Marta Flores')
+            ->assertJsonPath('data.0.encargado', null)
             ->assertJsonPath('data.0.supervisor', 'Marta Flores');
     }
 

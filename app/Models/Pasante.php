@@ -18,6 +18,7 @@ class Pasante extends Model
         'estudiante_id',
         'supervisor_id',
         'empresa_id',
+        'encargado_nombre',
         'area_id',
         'area_otro',
         'fecha_inicio_pasantia',

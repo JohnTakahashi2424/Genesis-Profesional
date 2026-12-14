@@ -236,7 +236,7 @@ class Fase3ExpedienteApiTest extends TestCase
             ->assertJsonPath('data.nombre', 'Dallana Lucía Campos García')
             ->assertJsonPath('data.subtitulo', 'Egresado(a) de Ingeniería en Sistemas y Redes Informáticas')
             ->assertJsonPath('data.supervisor', 'Juan Herrera')
-            ->assertJsonPath('data.encargado', 'Juan Herrera')
+            ->assertJsonPath('data.encargado', null)
             ->assertJsonPath('data.empresa', 'CASS')
             ->assertJsonPath('data.area', 'UX/UI')
             ->assertJsonPath('data.fecha_inicio', '2026-01-10')

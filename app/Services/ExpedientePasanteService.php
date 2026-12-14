@@ -480,6 +480,17 @@ class ExpedientePasanteService
     }
 
     /**
+     * Encargado en la empresa (persona de la empresa que tiene al pasante a su cargo).
+     * Devuelve null cuando no se ha registrado: nunca se sustituye por el supervisor.
+     */
+    public function calcularEncargadoEmpresa(Pasante $pasante): ?string
+    {
+        $encargado = trim((string) ($pasante->encargado_nombre ?? ''));
+
+        return $encargado !== '' ? $encargado : null;
+    }
+
+    /**
      * Formatea una fila de la tabla de Estudiantes Asignados exponiendo solo los campos permitidos.
      *
      * @return array<string, mixed>
@@ -509,7 +520,6 @@ class ExpedientePasanteService
 
         $sup = $pasante->asignacionActiva?->supervisor;
         $nombreSup = trim(($sup?->nombres ?? '').' '.($sup?->apellidos ?? ''));
-        $encargado = $nombreSup !== '' ? $nombreSup : self::SIN_DATO;
 
         $item = [
             'pasante_id' => (int) $pasante->id,
@@ -517,7 +527,7 @@ class ExpedientePasanteService
             'correo' => $correo,
             'area' => $this->calcularArea($pasante),
             'empresa' => $empresa,
-            'encargado' => $encargado,
+            'encargado' => $this->calcularEncargadoEmpresa($pasante),
             'fecha_inicio' => $this->calcularFechaInicio($pasante),
             'fase' => $this->calcularFase(
                 $pasante,
@@ -532,7 +542,7 @@ class ExpedientePasanteService
         ];
 
         if ($incluirSupervisor) {
-            $item['supervisor'] = $encargado;
+            $item['supervisor'] = $nombreSup !== '' ? $nombreSup : self::SIN_DATO;
         }
 
         return $item;
@@ -568,7 +578,6 @@ class ExpedientePasanteService
 
         $empresa = trim((string) ($pasante->empresa?->nombre ?? ''));
         $nombreSup = trim(($sup?->nombres ?? '').' '.($sup?->apellidos ?? ''));
-        $encargado = $nombreSup !== '' ? $nombreSup : self::SIN_DATO;
 
         $condicionYCarrera = $this->formatearCondicionYCarrera($est, $pasante->area);
 
@@ -591,8 +600,8 @@ class ExpedientePasanteService
             'carrera' => $condicionYCarrera['carrera'],
             'condicion' => $condicionYCarrera['condicion'],
             'subtitulo' => $condicionYCarrera['subtitulo'],
-            'supervisor' => $encargado,
-            'encargado' => $encargado,
+            'supervisor' => $nombreSup !== '' ? $nombreSup : self::SIN_DATO,
+            'encargado' => $this->calcularEncargadoEmpresa($pasante),
             'empresa' => $empresa !== '' ? $empresa : self::SIN_DATO,
             'area' => $this->calcularArea($pasante),
             'fecha_inicio' => $this->calcularFechaInicio($pasante),
