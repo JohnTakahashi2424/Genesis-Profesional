@@ -8,10 +8,12 @@ import {
   FECHA_MINIMA_PASANTIA,
   MAX_AREA_OTRO_CHARS,
   MAX_EMPRESA_CHARS,
+  MAX_ENCARGADO_CHARS,
   MAX_OBSERVACIONES_CHARS,
   VALOR_AREA_OTRO,
   buscarCoincidenciaCatalogo,
   calcularSiguienteIndiceLista,
+  normalizarEncargadoNombre,
   obtenerAvisoEmpresaExistente,
   obtenerAvisoReasignacion,
   obtenerFechaMaximaPasantia,
@@ -42,6 +44,7 @@ const form = reactive({
   area_otro: '',
   supervisor_id: '',
   empresa: '',
+  encargado_nombre: '',
   fecha_inicio: '',
   observaciones: ''
 })
@@ -97,6 +100,8 @@ const modalEditar = reactive({
   area_seleccion: '',
   area_otro: '',
   empresa: '',
+  encargado_nombre: '',
+  encargado_original: '',
   fecha_inicio: ''
 })
 const erroresEditar = ref({})
@@ -283,6 +288,9 @@ const seleccionarPasante = (pasante) => {
   // Si ya tiene datos guardados, facilitar visualización o actualización conservándolos si están vacíos
   if (!form.empresa && pasante.empresa) {
     form.empresa = pasante.empresa
+  }
+  if (!form.encargado_nombre && pasante.encargado_nombre) {
+    form.encargado_nombre = pasante.encargado_nombre
   }
   if (!form.fecha_inicio && pasante.fecha_inicio) {
     form.fecha_inicio = pasante.fecha_inicio
@@ -489,6 +497,7 @@ const ejecutarAsignacion = async () => {
         area_id: esOtro ? null : Number(form.area_seleccion),
         area_otro: esOtro ? form.area_otro.trim() : null,
         empresa: form.empresa.trim(),
+        encargado_nombre: normalizarEncargadoNombre(form.encargado_nombre),
         fecha_inicio: form.fecha_inicio,
         observaciones: form.observaciones.trim() || null
       },
@@ -500,6 +509,7 @@ const ejecutarAsignacion = async () => {
     form.area_seleccion = ''
     form.area_otro = ''
     form.empresa = ''
+    form.encargado_nombre = ''
     form.fecha_inicio = ''
     form.observaciones = ''
     pasanteSeleccionado.value = null
@@ -509,6 +519,9 @@ const ejecutarAsignacion = async () => {
 
     await recargarTodo()
   } catch (err) {
+    if (err.response?.data?.errores?.encargado_nombre) {
+      erroresForm.value = { ...erroresForm.value, encargado_nombre: err.response.data.errores.encargado_nombre[0] }
+    }
     notificar('error', err.response?.data?.mensaje || 'No se pudo completar la asignación.')
   } finally {
     enviando.value = false
@@ -554,7 +567,7 @@ const cerrarConfirmacion = () => {
   dialogoConfirmacion.value.pasanteObjetivo = null
 }
 
-// ─── Modal Editar área / empresa / fecha (PATCH) ────────────────────
+// ─── Modal Editar área / empresa / encargado / fecha (PATCH) ────────
 const abrirModalEditar = (pasante) => {
   modalEditar.pasante_id = pasante.pasante_id
   modalEditar.nombre_pasante = pasante.nombre_completo
@@ -562,6 +575,8 @@ const abrirModalEditar = (pasante) => {
   modalEditar.area_seleccion = pasante.area_id ? String(pasante.area_id) : (pasante.area_otro ? VALOR_AREA_OTRO : '')
   modalEditar.area_otro = pasante.area_otro || ''
   modalEditar.empresa = pasante.empresa || ''
+  modalEditar.encargado_nombre = pasante.encargado_nombre || ''
+  modalEditar.encargado_original = pasante.encargado_nombre || ''
   modalEditar.fecha_inicio = pasante.fecha_inicio || ''
   erroresEditar.value = {}
   sugerenciasEmpresaEditar.value = []
@@ -627,7 +642,11 @@ const cerrarDropdownEmpresaEditarConRetardo = () => {
 }
 
 const guardarCorreccion = async () => {
-  const validacion = validarFormularioAsignacion(modalEditar, { modo: 'editar', fechaMaxima })
+  const validacion = validarFormularioAsignacion(modalEditar, {
+    modo: 'editar',
+    fechaMaxima,
+    encargadoObligatorio: Boolean(modalEditar.encargado_original)
+  })
   erroresEditar.value = validacion.errores
   if (!validacion.valido) {
     return
@@ -636,14 +655,20 @@ const guardarCorreccion = async () => {
   enviando.value = true
   try {
     const esOtro = modalEditar.area_seleccion === VALOR_AREA_OTRO
+    const payload = {
+      area_id: esOtro ? null : Number(modalEditar.area_seleccion),
+      area_otro: esOtro ? modalEditar.area_otro.trim() : null,
+      empresa: modalEditar.empresa.trim(),
+      fecha_inicio: modalEditar.fecha_inicio
+    }
+    // Solo se envía si tiene valor: una asignación antigua sin encargado puede corregirse sin él
+    const encargado = normalizarEncargadoNombre(modalEditar.encargado_nombre)
+    if (encargado) {
+      payload.encargado_nombre = encargado
+    }
     const res = await axios.patch(
       `/api/supervision/asignaciones/${modalEditar.pasante_id}`,
-      {
-        area_id: esOtro ? null : Number(modalEditar.area_seleccion),
-        area_otro: esOtro ? modalEditar.area_otro.trim() : null,
-        empresa: modalEditar.empresa.trim(),
-        fecha_inicio: modalEditar.fecha_inicio
-      },
+      payload,
       obtenerConfigAuth()
     )
 
@@ -651,6 +676,9 @@ const guardarCorreccion = async () => {
     notificar('ok', res.data?.mensaje || 'Datos de la pasantía actualizados correctamente.')
     await recargarTodo()
   } catch (err) {
+    if (err.response?.data?.errores?.encargado_nombre) {
+      erroresEditar.value = { ...erroresEditar.value, encargado_nombre: err.response.data.errores.encargado_nombre[0] }
+    }
     notificar('error', err.response?.data?.mensaje || 'No se pudieron guardar los cambios.')
   } finally {
     enviando.value = false
@@ -941,10 +969,40 @@ const guardarCorreccion = async () => {
           </p>
         </div>
 
-        <!-- 5. Fecha de inicio -->
+        <!-- 5. Encargado en la empresa (persona de la empresa que tiene al pasante a su cargo) -->
+        <div>
+          <label for="asig-encargado" class="block text-xs font-semibold text-gray-700 mb-1">
+            5. Encargado en la empresa <span class="text-rose-600">*</span>
+          </label>
+          <input
+            id="asig-encargado"
+            v-model="form.encargado_nombre"
+            type="text"
+            autocomplete="off"
+            :maxlength="MAX_ENCARGADO_CHARS"
+            placeholder="Ej.: Ing. Ana Ramírez"
+            :aria-invalid="erroresForm.encargado_nombre ? 'true' : 'false'"
+            aria-describedby="asig-encargado-ayuda asig-encargado-error"
+            @input="delete erroresForm.encargado_nombre"
+            class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#000B58]/20 focus:border-[#000B58]"
+          />
+          <p id="asig-encargado-ayuda" class="text-xs text-gray-500 mt-1">
+            Persona de la empresa que tiene al pasante a su cargo (no es el supervisor).
+          </p>
+          <p
+            v-if="erroresForm.encargado_nombre"
+            id="asig-encargado-error"
+            role="alert"
+            class="text-xs text-rose-700 mt-1"
+          >
+            {{ erroresForm.encargado_nombre }}
+          </p>
+        </div>
+
+        <!-- 6. Fecha de inicio -->
         <div>
           <label for="asig-fecha-inicio" class="block text-xs font-semibold text-gray-700 mb-1">
-            5. Fecha de inicio de pasantía <span class="text-rose-600">*</span>
+            6. Fecha de inicio de pasantía <span class="text-rose-600">*</span>
           </label>
           <input
             id="asig-fecha-inicio"
@@ -967,11 +1025,11 @@ const guardarCorreccion = async () => {
           </p>
         </div>
 
-        <!-- 6. Observaciones -->
+        <!-- 7. Observaciones -->
         <div>
           <div class="flex items-center justify-between mb-1">
             <label for="asig-observaciones" class="block text-xs font-semibold text-gray-700">
-              6. Observaciones (opcional)
+              7. Observaciones (opcional)
             </label>
             <span class="text-[11px] text-gray-400">
               {{ form.observaciones.length }}/{{ MAX_OBSERVACIONES_CHARS }}
@@ -1378,6 +1436,32 @@ const guardarCorreccion = async () => {
           </p>
           <p v-if="erroresEditar.empresa" id="edit-empresa-error" role="alert" class="text-xs text-rose-700 mt-1">
             {{ erroresEditar.empresa }}
+          </p>
+        </div>
+
+        <div>
+          <label for="edit-encargado" class="block text-xs font-semibold text-gray-700 mb-1">
+            Encargado en la empresa <span v-if="modalEditar.encargado_original" class="text-rose-600">*</span>
+          </label>
+          <input
+            id="edit-encargado"
+            v-model="modalEditar.encargado_nombre"
+            type="text"
+            autocomplete="off"
+            :maxlength="MAX_ENCARGADO_CHARS"
+            placeholder="Ej.: Ing. Ana Ramírez"
+            :aria-invalid="erroresEditar.encargado_nombre ? 'true' : 'false'"
+            aria-describedby="edit-encargado-ayuda edit-encargado-error"
+            @input="delete erroresEditar.encargado_nombre"
+            class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg bg-white focus:outline-none focus:border-[#000B58]"
+          />
+          <p id="edit-encargado-ayuda" class="text-xs text-gray-500 mt-1">
+            {{ modalEditar.encargado_original
+              ? 'Persona de la empresa que tiene al pasante a su cargo (no es el supervisor).'
+              : 'Aún sin registrar. Puedes agregarlo ahora (no es el supervisor).' }}
+          </p>
+          <p v-if="erroresEditar.encargado_nombre" id="edit-encargado-error" role="alert" class="text-xs text-rose-700 mt-1">
+            {{ erroresEditar.encargado_nombre }}
           </p>
         </div>
 
