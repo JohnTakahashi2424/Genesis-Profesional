@@ -288,70 +288,118 @@ class FotoPerfilController extends Controller
     private function reprocesarSinExifComoWebp(string $rawBytes, string $infoMime): ?array
     {
         if (! function_exists('imagecreatefromstring') || ! function_exists('imagewebp')) {
-            return null;
-        }
+            Log::warning('Extensión GD o soporte WebP no disponible para foto de perfil.', [
+                'mime' => $infoMime,
+                'tiene_imagecreatefromstring' => function_exists('imagecreatefromstring'),
+                'tiene_imagewebp' => function_exists('imagewebp'),
+            ]);
 
-        $src = $this->invocarSinWarnings(static fn () => imagecreatefromstring($rawBytes));
-        if ($src === false) {
             return null;
         }
 
         try {
-            if ($infoMime === 'image/jpeg') {
-                $src = $this->aplicarOrientacionExifJpeg($src, $rawBytes);
-            }
-
-            $srcW = imagesx($src);
-            $srcH = imagesy($src);
-            if ($srcW <= 0 || $srcH <= 0) {
-                return null;
-            }
-
-            $ladoMax = max($srcW, $srcH);
-            if ($ladoMax > self::MAX_DIMENSION) {
-                $escala = self::MAX_DIMENSION / $ladoMax;
-                $dstW = max(1, (int) round($srcW * $escala));
-                $dstH = max(1, (int) round($srcH * $escala));
-            } else {
-                $dstW = $srcW;
-                $dstH = $srcH;
-            }
-
-            $dst = imagecreatetruecolor($dstW, $dstH);
-            if ($dst === false) {
+            $src = $this->decodificarImagenGd($rawBytes, $infoMime);
+            if ($src === null) {
                 return null;
             }
 
             try {
-                imagealphablending($dst, false);
-                imagesavealpha($dst, true);
-                $transparente = imagecolorallocatealpha($dst, 0, 0, 0, 127);
-                imagefilledrectangle($dst, 0, 0, $dstW, $dstH, $transparente);
-                imagealphablending($dst, true);
+                return $this->redimensionarYCodificarWebp($src, $rawBytes, $infoMime);
+            } finally {
+                imagedestroy($src);
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Excepción al decodificar u optimizar foto de perfil.', [
+                'mime' => $infoMime,
+                'error' => $e->getMessage(),
+            ]);
 
-                imagecopyresampled($dst, $src, 0, 0, 0, 0, $dstW, $dstH, $srcW, $srcH);
+            return null;
+        }
+    }
 
-                imagealphablending($dst, false);
-                imagesavealpha($dst, true);
+    private function decodificarImagenGd(string $rawBytes, string $infoMime): ?\GdImage
+    {
+        $warning = null;
+        $src = $this->invocarSinWarnings(static fn () => imagecreatefromstring($rawBytes), $warning);
+        if (! $src instanceof \GdImage) {
+            Log::warning('GD no pudo decodificar la foto de perfil.', [
+                'mime' => $infoMime,
+                'tamano' => strlen($rawBytes),
+                'error' => $warning ?? 'imagecreatefromstring devolvió false',
+            ]);
 
-                ob_start();
-                $ok = imagewebp($dst, null, 85);
-                $webpBytes = ob_get_clean();
+            return null;
+        }
 
-                if (! $ok || ! is_string($webpBytes) || $webpBytes === '') {
-                    return null;
-                }
+        return $src;
+    }
 
-                return [
-                    'bytes' => $webpBytes,
+    /**
+     * @return array{bytes: string, ancho: int, alto: int}|null
+     */
+    private function redimensionarYCodificarWebp(\GdImage $src, string $rawBytes, string $infoMime): ?array
+    {
+        if ($infoMime === 'image/jpeg') {
+            $src = $this->aplicarOrientacionExifJpeg($src, $rawBytes);
+        }
+
+        $srcW = imagesx($src);
+        $srcH = imagesy($src);
+        if ($srcW <= 0 || $srcH <= 0) {
+            return null;
+        }
+
+        $ladoMax = max($srcW, $srcH);
+        if ($ladoMax > self::MAX_DIMENSION) {
+            $escala = self::MAX_DIMENSION / $ladoMax;
+            $dstW = max(1, (int) round($srcW * $escala));
+            $dstH = max(1, (int) round($srcH * $escala));
+        } else {
+            $dstW = $srcW;
+            $dstH = $srcH;
+        }
+
+        $dst = imagecreatetruecolor($dstW, $dstH);
+        if ($dst === false) {
+            return null;
+        }
+
+        try {
+            imagealphablending($dst, false);
+            imagesavealpha($dst, true);
+            $transparente = imagecolorallocatealpha($dst, 0, 0, 0, 127);
+            imagefilledrectangle($dst, 0, 0, $dstW, $dstH, $transparente);
+            imagealphablending($dst, true);
+
+            imagecopyresampled($dst, $src, 0, 0, 0, 0, $dstW, $dstH, $srcW, $srcH);
+
+            imagealphablending($dst, false);
+            imagesavealpha($dst, true);
+
+            $warning = null;
+            ob_start();
+            $ok = $this->invocarSinWarnings(static fn () => imagewebp($dst, null, 85), $warning);
+            $webpBytes = ob_get_clean();
+
+            if (! $ok || ! is_string($webpBytes) || $webpBytes === '') {
+                Log::warning('GD no pudo codificar la foto de perfil a WebP.', [
+                    'mime' => $infoMime,
                     'ancho' => $dstW,
                     'alto' => $dstH,
-                ];
-            } finally {
-                imagedestroy($dst);
+                    'error' => $warning ?? 'imagewebp devolvió false o cadena vacía',
+                ]);
+
+                return null;
             }
+
+            return [
+                'bytes' => $webpBytes,
+                'ancho' => $dstW,
+                'alto' => $dstH,
+            ];
         } finally {
-            imagedestroy($src);
+            imagedestroy($dst);
         }
     }
 
@@ -541,10 +589,15 @@ class FotoPerfilController extends Controller
         return (int) ($valArr['val'] ?? 0);
     }
 
-    private function invocarSinWarnings(callable $operacion): mixed
+    private function invocarSinWarnings(callable $operacion, ?string &$ultimoWarning = null): mixed
     {
+        $ultimoWarning = null;
         $prevHandler = set_error_handler(
-            static fn (int $severity, string $message): bool => ($severity & error_reporting()) !== 0 || $message === ''
+            static function (int $severity, string $message) use (&$ultimoWarning): bool {
+                $ultimoWarning = $message;
+
+                return ($severity & error_reporting()) !== 0 || $message === '';
+            }
         );
         try {
             return $operacion();

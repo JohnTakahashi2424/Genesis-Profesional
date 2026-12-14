@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Console\Commands\DespliegueVerificarCommand;
 use App\Models\Estudiante;
 use App\Models\InformeFinal;
 use App\Models\Notificacion;
@@ -22,7 +23,13 @@ class Fase2BaseDatosTest extends TestCase
     public function test_despliegue_verificar_pasa_sin_bloqueantes_y_falla_si_hay_inconsistencias(): void
     {
         $this->artisan('despliegue:verificar')
+            ->expectsOutputToContain('[OK] GD de este PHP (local) con JPEG y WebP')
             ->assertExitCode(0);
+
+        $this->assertSame(['JPEG Support', 'WebP Support'], DespliegueVerificarCommand::formatosGdFaltantes([]));
+        $this->assertSame(['WebP Support'], DespliegueVerificarCommand::formatosGdFaltantes(['JPEG Support' => true, 'WebP Support' => false]));
+        $this->assertSame(['JPEG Support'], DespliegueVerificarCommand::formatosGdFaltantes(['JPEG Support' => false, 'WebP Support' => true]));
+        $this->assertSame([], DespliegueVerificarCommand::formatosGdFaltantes(['JPEG Support' => true, 'WebP Support' => true]));
 
         // Si existen múltiples asignaciones activas o roles desconocidos, reporta adecuadamente.
         // En SQLite la restricción parcial ya protege contra duplicados en runtime; probamos ejecución limpia
