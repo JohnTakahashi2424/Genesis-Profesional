@@ -4,15 +4,18 @@ FROM php:8.2-cli
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libpq-dev \
     libpng-dev \
-    libjpeg-dev \
+    libjpeg62-turbo-dev \
+    libwebp-dev \
     libfreetype6-dev \
     zip \
     unzip \
     git \
     curl \
-    && docker-php-ext-configure gd --with-freetype --with-jpeg \
+    && docker-php-ext-configure gd --with-jpeg --with-webp --with-freetype \
     && docker-php-ext-install pdo pdo_pgsql gd \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
+
+RUN php -r "exit(function_exists('imagecreatefromjpeg') && function_exists('imagewebp') ? 0 : 1);"
 
 # Instalar Composer
 COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
