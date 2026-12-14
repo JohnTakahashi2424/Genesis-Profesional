@@ -90,6 +90,7 @@ class Fase6EnVivoYNotificacionesTest extends TestCase
             'supervisor_id' => $sup['user']->id,
             'area_id' => $areaBackend->id,
             'empresa' => 'CASS',
+            'encargado_nombre' => 'Ing. Ana Ramírez',
             'fecha_inicio' => '2026-06-01',
         ])->assertStatus(200);
 
@@ -190,6 +191,7 @@ class Fase6EnVivoYNotificacionesTest extends TestCase
             'supervisor_id' => $supA['user']->id,
             'area_id' => $areaQa->id,
             'empresa' => 'Apex',
+            'encargado_nombre' => 'Ing. Ana Ramírez',
             'fecha_inicio' => '2026-06-05',
         ])->assertStatus(200);
 
@@ -211,6 +213,7 @@ class Fase6EnVivoYNotificacionesTest extends TestCase
             'supervisor_id' => $supB['user']->id,
             'area_id' => $areaQa->id,
             'empresa' => 'Apex',
+            'encargado_nombre' => 'Ing. Ana Ramírez',
             'fecha_inicio' => '2026-06-05',
         ])->assertStatus(200);
 
@@ -282,6 +285,7 @@ class Fase6EnVivoYNotificacionesTest extends TestCase
             'supervisor_id' => $sup['user']->id,
             'area_id' => $areaRedes->id,
             'empresa' => 'NetCorp',
+            'encargado_nombre' => 'Ing. Ana Ramírez',
             'fecha_inicio' => '2026-07-01',
         ])->assertStatus(200);
 
@@ -319,6 +323,7 @@ class Fase6EnVivoYNotificacionesTest extends TestCase
             'supervisor_id' => $sup['user']->id,
             'area_id' => $areaFrontend->id,
             'empresa' => 'InnovateLab',
+            'encargado_nombre' => 'Ing. Ana Ramírez',
             'fecha_inicio' => '2026-07-10',
         ])->assertStatus(200);
 

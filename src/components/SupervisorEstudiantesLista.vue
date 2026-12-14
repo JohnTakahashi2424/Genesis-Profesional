@@ -475,7 +475,17 @@ defineExpose({
         <!-- TABLA EN ESCRITORIO (>= 1024px) -->
         <div class="hidden lg:block overflow-x-auto">
           <table class="w-full table-fixed text-left border-collapse text-sm">
-            <colgroup>
+            <colgroup v-if="esVicedecano">
+              <col class="w-[16%]" />
+              <col class="w-[14%]" />
+              <col class="w-[11%]" />
+              <col class="w-[10%]" />
+              <col class="w-[11%]" />
+              <col class="w-[11%]" />
+              <col class="w-[14%]" />
+              <col class="w-[13%]" />
+            </colgroup>
+            <colgroup v-else>
               <col class="w-[18%]" />
               <col class="w-[16%]" />
               <col class="w-[12%]" />
@@ -491,6 +501,7 @@ defineExpose({
                 <th class="py-4 px-1.5 xl:px-3 align-middle text-left leading-tight">Área de pasantía</th>
                 <th class="py-4 px-1.5 xl:px-3 align-middle text-left">Empresa</th>
                 <th class="py-4 px-1.5 xl:px-3 align-middle text-left">Encargado</th>
+                <th v-if="esVicedecano" class="py-4 px-1.5 xl:px-3 align-middle text-left">Supervisor</th>
                 <th class="py-4 px-1.5 xl:px-3 align-middle text-left">Fase actual</th>
                 <th class="py-4 pl-1.5 pr-3 xl:pl-3 xl:pr-6 align-middle text-center">Acción</th>
               </tr>
@@ -558,10 +569,20 @@ defineExpose({
                 </td>
                 <td class="py-4 px-1.5 xl:px-3 align-middle text-left text-[12px] xl:text-[13px] text-gray-700">
                   <div
+                    v-if="est.encargado"
                     class="line-clamp-2 break-words leading-snug"
                     :title="est.encargado"
                   >
                     {{ est.encargado }}
+                  </div>
+                  <span v-else class="text-gray-400">Sin registrar</span>
+                </td>
+                <td v-if="esVicedecano" class="py-4 px-1.5 xl:px-3 align-middle text-left text-[12px] xl:text-[13px] text-gray-700">
+                  <div
+                    class="line-clamp-2 break-words leading-snug"
+                    :title="est.supervisor"
+                  >
+                    {{ est.supervisor || 'Sin dato' }}
                   </div>
                 </td>
                 <td class="py-4 px-1.5 xl:px-3 align-middle text-left">
@@ -638,7 +659,12 @@ defineExpose({
               </div>
               <div>
                 <span class="text-gray-400 block">Encargado</span>
-                <span class="font-medium text-gray-800">{{ est.encargado }}</span>
+                <span v-if="est.encargado" class="font-medium text-gray-800">{{ est.encargado }}</span>
+                <span v-else class="text-gray-400">Sin registrar</span>
+              </div>
+              <div v-if="esVicedecano">
+                <span class="text-gray-400 block">Supervisor</span>
+                <span class="font-medium text-gray-800">{{ est.supervisor || 'Sin dato' }}</span>
               </div>
               <div>
                 <span class="text-gray-400 block">Fecha de inicio</span>

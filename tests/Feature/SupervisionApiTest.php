@@ -156,6 +156,7 @@ class SupervisionApiTest extends TestCase
                 'pasante_ids' => [$p1['pasante']->id, $p2['pasante']->id],
                 'area_id' => $areaBackendId,
                 'empresa' => 'Empresa Demo',
+                'encargado_nombre' => 'Ing. Ana Ramírez',
                 'fecha_inicio' => '2026-06-01',
                 'observaciones' => 'Asignación ciclo I',
             ])
@@ -181,6 +182,7 @@ class SupervisionApiTest extends TestCase
                 'pasante_id' => $p2['pasante']->id,
                 'area_id' => $areaBackendId,
                 'empresa' => 'Empresa Demo',
+                'encargado_nombre' => 'Ing. Ana Ramírez',
                 'fecha_inicio' => '2026-06-01',
             ])
             ->assertStatus(200);
