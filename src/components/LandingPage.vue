@@ -167,9 +167,9 @@ const prevAlcanceSlide = () => { alcanceSlideIndex.value = 0 }
         <div v-if="activeTab === 'inicio'" key="inicio">
           <section class="hero-row">
             <div class="hero-text-block">
-              <h2 class="hero-title">
+              <h1 class="hero-title">
                 Conectamos el talento técnico con las empresas líderes del sector tecnológico para transformar el aprendizaje en experiencia profesional real.
-              </h2>
+              </h1>
             </div>
             <div class="hero-image-block">
               <img src="/images/Web_info_imagen_1.png" alt="Mentoría tecnológica" class="hero-img" />
@@ -192,9 +192,9 @@ const prevAlcanceSlide = () => { alcanceSlideIndex.value = 0 }
         <div v-else-if="activeTab === 'empresas'" key="empresas">
           <article class="asymmetric-block">
             <div class="block-text">
-              <h2 class="hero-title">
+              <h1 class="hero-title">
                 Contamos con una red estratégica de aliados comprometidos con el desarrollo del talento joven. Nuestras empresas socias pertenecen a diversos sectores productivos.
-              </h2>
+              </h1>
             </div>
             <div class="block-img-container">
               <img src="/images/empresas_socias_imagen_1.png" alt="Alianza estratégica" class="block-img" />
@@ -217,9 +217,9 @@ const prevAlcanceSlide = () => { alcanceSlideIndex.value = 0 }
         <div v-else-if="activeTab === 'areas'" key="areas">
           <section class="hero-row mb-5">
             <div class="hero-text-block">
-              <h2 class="hero-title">
+              <h1 class="hero-title">
                 Contamos con vacantes especializadas para fortalecer el perfil técnico de nuestros futuros ingenieros en las siguientes dimensiones:
-              </h2>
+              </h1>
             </div>
             <div class="hero-image-block">
               <img src="/images/areas_imagen_1.png" alt="Ingenieros trabajando" class="hero-img" />
@@ -261,7 +261,7 @@ const prevAlcanceSlide = () => { alcanceSlideIndex.value = 0 }
 
         <!-- ── VISTA REQUISITOS ── -->
         <div v-else-if="activeTab === 'requisitos'" key="requisitos">
-          <h3 class="hero-title mb-5">Requisitos para el proceso de pasantía:</h3>
+          <h1 class="hero-title mb-5">Requisitos para el proceso de pasantía:</h1>
           
           <article class="asymmetric-block">
             <div class="block-img-container">
@@ -300,16 +300,16 @@ const prevAlcanceSlide = () => { alcanceSlideIndex.value = 0 }
         <div v-else-if="activeTab === 'alcance'" key="alcance">
           <section class="hero-row mb-5">
             <div class="hero-text-block">
-              <h2 class="hero-title">
+              <h1 class="hero-title">
                 El programa de pasantías tiene como objetivo la transición efectiva del aula al entorno laboral.
-              </h2>
+              </h1>
             </div>
             <div class="hero-image-block">
               <img src="/images/alcances_imagen_1.png" alt="Reunión académica" class="hero-img" />
             </div>
           </section>
 
-          <h3 class="hero-title mb-4">El alcance comprende:</h3>
+          <h2 class="hero-title mb-4">El alcance comprende:</h2>
 
           <section class="slider-wrapper">
             <button 
@@ -361,7 +361,7 @@ const prevAlcanceSlide = () => { alcanceSlideIndex.value = 0 }
 
           <!-- Redes Sociales -->
           <div class="footer-col-social">
-            <h4 class="footer-section-title">Redes sociales</h4>
+            <h2 class="footer-section-title">Redes sociales</h2>
             <div class="footer-social-icons">
               <a 
                 href="https://www.instagram.com/ugb.sv?igsh=anBwMTl5MnlxanAz" 
@@ -398,7 +398,7 @@ const prevAlcanceSlide = () => { alcanceSlideIndex.value = 0 }
           <!-- Contacto -->
           <div class="footer-col-contact">
             <div class="footer-contact-block">
-              <h4 class="footer-section-title footer-contact-title">Contacto:</h4>
+              <h2 class="footer-section-title footer-contact-title">Contacto:</h2>
               <div class="footer-contact-item">
                 <svg class="footer-contact-icon" xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 37 37" fill="none">
                   <path d="M28.2604 33.7712H28.8283C29.3042 33.7559 29.7494 33.5103 30.0257 33.1112L33.5103 28.0915C33.7405 27.7538 33.8326 27.3393 33.7559 26.9249C33.7182 26.7229 33.6404 26.5304 33.527 26.359C33.4136 26.1876 33.267 26.0408 33.0958 25.9271L25.5586 20.9075C24.9293 20.493 24.085 20.5851 23.5784 21.1377L20.6925 24.2539C19.5259 23.5631 17.5763 22.3197 16.0413 20.7846C14.5062 19.2496 13.2628 17.3001 12.5721 16.1488L15.6882 13.2629C16.2408 12.7563 16.3483 11.912 15.9185 11.2826L10.8988 3.74551C10.6686 3.40779 10.3155 3.16218 9.91641 3.08543C9.50194 3.00868 9.08748 3.08543 8.74976 3.33104L3.73012 6.80027C3.33101 7.07658 3.0854 7.52175 3.07005 7.99762C3.024 9.08751 2.82444 18.8044 10.423 26.3876C17.2693 33.234 25.835 33.7559 28.2604 33.7559V33.7712Z" fill="white"/>
