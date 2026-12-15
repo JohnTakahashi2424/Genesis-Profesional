@@ -1911,8 +1911,6 @@ onUnmounted(() => {
   </div>
 </template>
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Lora:wght@400;500;600;700&display=swap');
-
 /* Ocultar el icono nativo de calendario y expandir el área interactiva sobre toda la casilla */
 .input-fecha-sin-icono,
 .input-fecha-con-icono-izq {
