@@ -44,3 +44,4 @@ pnpm-debug.log*
 
 # Scripts temporales de analisis
 scratch/
+lh-*.json

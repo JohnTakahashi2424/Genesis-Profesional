@@ -100,9 +100,11 @@ const prevAlcanceSlide = () => { alcanceSlideIndex.value = 0 }
     <header v-if="!ocultarNavbar" class="navbar-ugb">
       <div class="navbar-brand-ugb">
         <img 
-          src="/images/LOGO_WEB_INF.png" 
-          alt="Logo UGB" 
+          src="/images/LOGO_WEB_INF.webp"
+          alt="Logo UGB"
           class="logo-img"
+          width="800"
+          height="413"
         />
       </div>
 
@@ -172,13 +174,13 @@ const prevAlcanceSlide = () => { alcanceSlideIndex.value = 0 }
               </h2>
             </div>
             <div class="hero-image-block">
-              <img src="/images/Web_info_imagen_1.png" alt="Mentoría tecnológica" class="hero-img" />
+              <img src="/images/Web_info_imagen_1.webp" alt="Mentoría tecnológica" class="hero-img" width="582" height="288" fetchpriority="high" />
             </div>
           </section>
 
           <section class="hero-row reverse-mobile">
             <div class="hero-image-block">
-              <img src="/images/web_info_imagen_2.png" alt="Equipo de desarrollo" class="hero-img" />
+              <img src="/images/web_info_imagen_2.webp" alt="Equipo de desarrollo" class="hero-img" width="589" height="408" fetchpriority="high" />
             </div>
             <div class="hero-text-block">
               <h2 class="hero-title">
@@ -208,7 +210,7 @@ const prevAlcanceSlide = () => { alcanceSlideIndex.value = 0 }
               </h2>
             </div>
             <div class="block-img-container">
-              <img src="/images/empresas_socias_imagen_2.png" alt="Espacio de trabajo" class="block-img" />
+              <img src="/images/empresas_socias_imagen_2.png" alt="Espacio de trabajo" class="block-img" loading="lazy" />
             </div>
           </article>
         </div>
@@ -240,7 +242,7 @@ const prevAlcanceSlide = () => { alcanceSlideIndex.value = 0 }
             
             <div class="slider-cards-row">
               <div v-for="area in visibleAreas" :key="area.titulo" class="card-ds">
-                <img :src="area.img" class="card-ds-img" :alt="area.titulo" />
+                <img :src="area.img" class="card-ds-img" :alt="area.titulo" loading="lazy" />
                 <div class="card-ds-body">
                   <strong>{{ area.titulo }}:</strong> {{ area.desc }}
                 </div>
@@ -281,7 +283,7 @@ const prevAlcanceSlide = () => { alcanceSlideIndex.value = 0 }
 
           <article class="asymmetric-block block-reverse">
             <div class="block-img-container">
-              <img src="/images/requisitos_imagen_2.png" alt="Reunión de asesoría" class="block-img" />
+              <img src="/images/requisitos_imagen_2.png" alt="Reunión de asesoría" class="block-img" loading="lazy" />
             </div>
             <div class="block-text">
               <ul class="requisito-list">
@@ -324,7 +326,7 @@ const prevAlcanceSlide = () => { alcanceSlideIndex.value = 0 }
             
             <div class="slider-cards-row">
               <div v-for="alcance in visibleAlcances" :key="alcance.titulo" class="card-ds">
-                <img :src="alcance.img" class="card-ds-img" :alt="alcance.titulo" />
+                <img :src="alcance.img" class="card-ds-img" :alt="alcance.titulo" loading="lazy" />
                 <div class="card-ds-body">
                   <strong>{{ alcance.titulo }}:</strong> {{ alcance.desc }}
                 </div>
@@ -353,9 +355,12 @@ const prevAlcanceSlide = () => { alcanceSlideIndex.value = 0 }
           <!-- Logo -->
           <div class="footer-col-logo">
             <img 
-              src="/images/LOGO_WEB_INF.png" 
-              alt="Logo UGB" 
+              src="/images/LOGO_WEB_INF.webp"
+              alt="Logo UGB"
               class="footer-logo-img"
+              width="800"
+              height="413"
+              loading="lazy"
             />
           </div>
 
