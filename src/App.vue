@@ -1,11 +1,21 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, defineAsyncComponent, h } from 'vue'
 import LandingPage from './components/LandingPage.vue'
-import RegistroModal from './components/RegistroModal.vue'
-import LoginModal from './components/LoginModal.vue'
-import RecuperarPasswordModal from './components/RecuperarPasswordModal.vue'
-import PasantePanel from './components/PasantePanel.vue'
-import SupervisorPanel from './components/SupervisorPanel.vue'
+import CargandoVista from './components/common/CargandoVista.vue'
+
+// Paneles y modales en chunks aparte: la landing no descarga su código.
+// Mientras llega el chunk se muestra CargandoVista para no dejar la pantalla en blanco.
+const cargaAsincrona = (loader, variante) => defineAsyncComponent({
+  loader,
+  loadingComponent: () => h(CargandoVista, { variante }),
+  delay: 150
+})
+
+const RegistroModal = cargaAsincrona(() => import('./components/RegistroModal.vue'), 'modal')
+const LoginModal = cargaAsincrona(() => import('./components/LoginModal.vue'), 'modal')
+const RecuperarPasswordModal = cargaAsincrona(() => import('./components/RecuperarPasswordModal.vue'), 'modal')
+const PasantePanel = cargaAsincrona(() => import('./components/PasantePanel.vue'), 'panel')
+const SupervisorPanel = cargaAsincrona(() => import('./components/SupervisorPanel.vue'), 'panel')
 import authService from './services/authService'
 import inactivityService from './services/inactivityService'
 import { authStorage } from './utils/storage'
